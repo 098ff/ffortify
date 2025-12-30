@@ -6,7 +6,7 @@ def handle_follow(event):
     reply_txt = (
         "สวัสดีค่า น้องฝอยพร้อมให้บริการค้าบ 🥸☝🏼\n\n"
         "📝 ลงทะเบียนครั้งแรก\n"
-        "พิมพ์: \n#regis\n[ชื่อจริง]\n[นามสกุล]\n[ชื่อเล่น]\n[เบอร์โทร]\n[อีเมล]\n\n"
+        "พิมพ์: \n#regis\n[ชื่อจริง] [นามสกุล]\n[ชื่อเล่น]\n[เบอร์โทร]\n[อีเมล]\n\n"
         "ตัวอย่าง:\n"
         "#regis\n[REDACTED_NAME]\n[REDACTED_NICKNAME]\n[REDACTED_PHONE]\n[REDACTED_EMAIL]"
     )
