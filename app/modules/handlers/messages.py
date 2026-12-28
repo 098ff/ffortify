@@ -1,7 +1,8 @@
 import os
 import io
+import re
 import uuid
-from datetime import datetime, timedelta
+from datetime import timedelta
 from linebot.models import (
     MessageEvent, TextMessage, TextSendMessage, ImageMessage,
     FlexSendMessage, ImageSendMessage
@@ -11,7 +12,8 @@ from app.setup.database import (
     users_col, get_user, save_slip_image, register_user, 
     check_is_registered, save_temp_slip_id, find_users_by_nickname, 
     check_nickname_available, create_transaction,
-    get_all_registered_users, get_transaction_slip_by_details
+    get_all_registered_users, get_transaction_slip_by_details,
+    delete_file_from_storage, has_pending_transaction
 )
 from app.setup.config import Config
 from app.utils.date_time import get_thai_month_year, parse_month_year, calculate_next_due_date_from_text
@@ -22,14 +24,16 @@ from app.ui.flex_messages import (
 from app.messages.no_param import (
     REGISTRATION_PROMPT_WITH_FORMAT, ADMIN_GROUP_ID_REPLY,
     REGISTRATION_ERROR_MISSING_DATA, REGISTRATION_ERROR_NAME_INCOMPLETE,
+    REGISTRATION_ERROR_INVALID_PHONE, REGISTRATION_ERROR_INVALID_EMAIL,
     SLIP_SUBMISSION_FLOW_STEP2, SLIP_SAVE_ERROR, USER_NOT_FOUND,
     SLIP_SUBMISSION_NICKNAME_MISMATCH, SLIP_SUBMISSION_INVALID_DATE,
     SLIP_SUBMISSION_MISSING_IMAGE, SLIP_SUBMISSION_SUCCESS,
-    SLIP_SUBMISSION_SYSTEM_ERROR, ADMIN_VIEW_SLIP_USAGE_ERROR,
-    ADMIN_VIEW_SLIP_FORMAT_ERROR, ADMIN_VIEW_SLIP_INVALID_MONTH,
-    ADMIN_VIEW_SLIP_NO_SLIP, ADMIN_VIEW_SLIP_SYSTEM_ERROR,
-    ADMIN_DELETE_USAGE_ERROR, ADMIN_DELETE_SYSTEM_ERROR,
-    ADMIN_CHECK_USAGE_ERROR, REQUIRE_REGISTRATION_PROMPT
+    SLIP_SUBMISSION_SYSTEM_ERROR, SLIP_SUBMISSION_PENDING_EXISTS,
+    ADMIN_VIEW_SLIP_USAGE_ERROR, ADMIN_VIEW_SLIP_FORMAT_ERROR,
+    ADMIN_VIEW_SLIP_INVALID_MONTH, ADMIN_VIEW_SLIP_NO_SLIP,
+    ADMIN_VIEW_SLIP_SYSTEM_ERROR, ADMIN_DELETE_USAGE_ERROR,
+    ADMIN_DELETE_SYSTEM_ERROR, ADMIN_CHECK_USAGE_ERROR,
+    REQUIRE_REGISTRATION_PROMPT
 )
 from app.messages.with_param import (
     admin_check_not_found, admin_check_item, admin_my_id,
@@ -113,16 +117,26 @@ def handle_text_message(event):
             nname = lines[2]
             tel = lines[3]
             email = lines[4]
+
+            cleaned_tel = re.sub(r'[-\s]', '', tel)
+            if not (cleaned_tel.isdigit() and 9 <= len(cleaned_tel) <= 10):
+                raise ValueError(REGISTRATION_ERROR_INVALID_PHONE)
+
+            if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
+                raise ValueError(REGISTRATION_ERROR_INVALID_EMAIL)
             
             if not check_nickname_available(nname, user_id):
                 raise ValueError(registration_nickname_taken(nname))
 
             register_user(user_id, fname, lname, nname, tel, email)
             
-            # Link member Rich Menu after successful registration
+            # Keep admin menu if admin registers; otherwise link member Rich Menu
             try:
-                from app.modules.rich_menu import link_member_menu
-                link_member_menu(user_id)
+                from app.modules.rich_menu import link_admin_menu, link_member_menu
+                if user_id == Config.ADMIN_USER_ID:
+                    link_admin_menu()
+                else:
+                    link_member_menu(user_id)
             except Exception as e:
                 print(f"Rich Menu link error (non-critical): {e}")
             
@@ -160,8 +174,14 @@ def handle_image_message(event):
             file_stream.write(chunk)
         file_stream.seek(0)
         
+        existing_user = get_user(user_id)
+        old_slip_id = existing_user.get("temp_slip_id") if existing_user else None
+
         file_id = save_slip_image(file_stream, f"{event.message.id}.jpg")
         save_temp_slip_id(user_id, file_id)
+
+        if old_slip_id and old_slip_id != file_id:
+            delete_file_from_storage(old_slip_id)
 
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=SLIP_SUBMISSION_FLOW_STEP2))
 
@@ -181,6 +201,10 @@ def _process_transfer_submission(event, msg, user_id):
         if not user:
              line_bot_api.reply_message(event.reply_token, TextSendMessage(text=USER_NOT_FOUND))
              return
+
+        if has_pending_transaction(user_id):
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=SLIP_SUBMISSION_PENDING_EXISTS))
+            return
 
         # Check Name
         registered_nickname = user.get('nickname', '')
@@ -282,7 +306,7 @@ def _process_admin_view_slip(event, msg):
         elif status == "not_found_tx":
             from app.utils.const import THAI_MONTHS
             month_str = THAI_MONTHS[month - 1]
-            thai_year = str((year + 543) % 100)
+            thai_year = f"{(year + 543) % 100:02d}"
             raise ValueError(admin_view_slip_not_found_tx(nickname, month_str, thai_year))
         elif status == "not_found_slip":
             raise ValueError(ADMIN_VIEW_SLIP_NO_SLIP)

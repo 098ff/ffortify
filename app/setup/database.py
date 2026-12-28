@@ -1,9 +1,11 @@
+import re
 from datetime import datetime, timedelta
 from pymongo import MongoClient
 import bson.binary
 from bson.objectid import ObjectId
 
 from app.setup.config import Config
+from app.utils.date_time import get_thai_time
 
 # -------------------------------
 # Database Connection
@@ -27,7 +29,7 @@ def check_nickname_available(nickname, user_id):
     False = มีคนอื่นใช้แล้ว
     """
     existing_user = users_col.find_one({
-        "nickname": {"$regex": f"^{nickname}$", "$options": "i"},
+        "nickname": {"$regex": f"^{re.escape(nickname)}$", "$options": "i"},
         "user_id": {"$ne": user_id}
     })
     return existing_user is None
@@ -68,7 +70,7 @@ def get_all_users():
 
 def find_users_by_nickname(nickname):
     """ค้นหา User จากชื่อเล่น (Admin)"""
-    regex_query = {"$regex": f"^{nickname}$", "$options": "i"}
+    regex_query = {"$regex": f"^{re.escape(nickname)}$", "$options": "i"}
     return list(users_col.find({"nickname": regex_query}))
 
 
@@ -138,6 +140,15 @@ def get_user_transactions(user_id):
     ))
 
 
+def has_pending_transaction(user_id):
+    """เช็คว่ามี Transaction สถานะ pending ค้างอยู่หรือไม่"""
+    return transactions_col.find_one({
+        "uid": user_id,
+        "status": "pending",
+        "is_deleted": {"$ne": True}
+    }) is not None
+
+
 def get_all_registered_users():
     """ดึง User ที่ลงทะเบียนแล้วทั้งหมด"""
     return list(users_col.find({"is_registered": True}))
@@ -165,10 +176,10 @@ def get_all_member_statuses():
 
         last_paid_date = latest_tx.get("approved_at") if latest_tx else None
         
-        # เช็คว่า overdue หรือไม่
+        # เช็คว่า overdue หรือไม่ (อ้างอิงเวลาไทย UTC+7)
         is_overdue = False
         if next_due:
-            now = datetime.now()
+            now = get_thai_time().replace(tzinfo=None)
             if next_due <= now:
                 is_overdue = True
 
@@ -206,7 +217,13 @@ def soft_delete_transactions(user_id):
 
 
 def hard_delete_transactions(user_id):
-    """Hard Delete - permanently remove all transactions of a user from MongoDB"""
+    """Hard Delete - permanently remove all transactions (and associated slips) of a user from MongoDB"""
+    txs = list(transactions_col.find({"uid": user_id}, {"slip_id": 1}))
+    for tx in txs:
+        slip_id = tx.get("slip_id")
+        if slip_id:
+            delete_file_from_storage(slip_id)
+
     result = transactions_col.delete_many({"uid": user_id})
     # Clear user's cached next_due_date so status updates immediately
     users_col.update_one(
@@ -226,7 +243,7 @@ def get_transaction_slip_by_details(nickname, month, year):
     """
     # หา user จาก nickname
     user = users_col.find_one({
-        "nickname": {"$regex": f"^{nickname}$", "$options": "i"},
+        "nickname": {"$regex": f"^{re.escape(nickname)}$", "$options": "i"},
         "is_registered": True
     })
     if not user:

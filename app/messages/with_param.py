@@ -66,3 +66,16 @@ def admin_delete_not_found_user(nickname: str) -> str:
 
 def admin_notify_transfer_header(nickname: str, full_info: str) -> str:
     return f"📨 แจ้งโอนจาก {nickname}\n{full_info}"
+
+def slip_billing_month_mismatch(expected_months: int, diff_months: int) -> str:
+    return f"⚠️ จำนวนเดือนไม่ตรงกัน!\n\nแจ้งจ่าย **{expected_months} เดือน**\nแต่นับช่วงเวลาได้ **{diff_months} เดือน**"
+
+def slip_billing_unclear(expected_months: int) -> str:
+    return (
+        f"⚠️ ข้อมูลไม่ชัดเจน!\n\n"
+        f"แจ้งจ่าย **{expected_months} เดือน** แต่ระบุมาแค่เดือนเดียว\n\n"
+        f"(ถ้าระบุเป็นช่วง ให้ใช้ขีดคั่น เช่น 'ม.ค. 68 - มี.ค. 68')"
+    )
+
+def scheduler_month_end_overdue(unpaid_names: list) -> str:
+    return "⚠️ สิ้นเดือนแล้ว! มียอดค้างชำระจาก:\n" + "\n".join(unpaid_names)

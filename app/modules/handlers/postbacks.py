@@ -1,4 +1,5 @@
-from linebot.models import PostbackEvent, TextSendMessage, FlexSendMessage
+from urllib.parse import parse_qs
+from linebot.models import PostbackEvent, TextSendMessage
 from app.modules.line_api import line_bot_api, handler
 from app.setup.database import (
     get_transaction, get_user, update_user_payment, 
@@ -8,7 +9,7 @@ from app.setup.database import (
     check_is_registered
 )
 from app.setup.config import Config
-from app.utils.date_time import calculate_next_due_date_from_text, THAI_MONTHS
+from app.utils.date_time import calculate_next_due_date_from_text, THAI_MONTHS, get_thai_time, get_thai_month_year
 from app.ui.flex_messages import (
     create_user_transactions_text, create_admin_status_text
 )
@@ -17,7 +18,8 @@ from app.messages.no_param import (
     REGISTRATION_PROMPT_WITH_FORMAT, MEMBER_HELP, START_PAYMENT,
     ADMIN_ONLY, ADMIN_DELETE_MENU_PROMPT, ADMIN_VIEW_SLIP_PROMPT,
     ADMIN_HELP, ADMIN_CONFIRM_DELETE_MISSING_DATA, REJECT_REPLY,
-    REJECT_PUSH_MSG, UNREGISTERED_WELCOME, UNREGISTERED_HELP
+    REJECT_PUSH_MSG, UNREGISTERED_WELCOME, UNREGISTERED_HELP,
+    UNREGISTERED_TAP_ALREADY_REGISTERED
 )
 from app.messages.with_param import (
     admin_already_processed, admin_push_approved, admin_reply_approved,
@@ -26,8 +28,9 @@ from app.messages.with_param import (
 
 @handler.add(PostbackEvent)
 def handle_postback(event):
-    data = event.postback.data
-    params = dict(x.split('=') for x in data.split('&'))
+    data = event.postback.data or ""
+    parsed_qs = parse_qs(data, keep_blank_values=True)
+    params = {k: v[0] for k, v in parsed_qs.items()}
     action = params.get('action')
     user_id = event.source.user_id
 
@@ -101,7 +104,10 @@ def handle_postback(event):
         _process_approve(event, transaction, tx_id)
     elif action == 'reject':
         reject_transaction(tx_id)
-        line_bot_api.push_message(transaction['uid'], TextSendMessage(text=REJECT_PUSH_MSG))
+        try:
+            line_bot_api.push_message(transaction['uid'], TextSendMessage(text=REJECT_PUSH_MSG))
+        except Exception as e:
+            print(f"Push reject notify error (non-critical): {e}")
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=REJECT_REPLY))
 
 
@@ -125,12 +131,10 @@ def _handle_my_transactions(event, user_id):
     tx_text = create_user_transactions_text(transactions, nickname)
     reply_parts.append(tx_text)
 
-    # Add next due date status
+    # Add next due date status (Thai timezone UTC+7)
     next_due = user.get('next_due_date')
     if next_due:
-        from datetime import datetime
-        from app.utils.date_time import get_thai_month_year
-        now = datetime.now()
+        now = get_thai_time().replace(tzinfo=None)
         month_str = get_thai_month_year(next_due)
 
         if next_due > now:
@@ -268,15 +272,38 @@ def _process_approve(event, tx_data, tx_id):
     thai_month = THAI_MONTHS[new_due_date.month-1]
     thai_date_str = f"13 {thai_month} {str(thai_year)[2:]}" 
 
-    line_bot_api.push_message(user_id, TextSendMessage(text=admin_push_approved(thai_date_str)))
+    try:
+        line_bot_api.push_message(user_id, TextSendMessage(text=admin_push_approved(thai_date_str)))
+    except Exception as e:
+        print(f"Push approve notify error (non-critical): {e}")
     line_bot_api.reply_message(event.reply_token, TextSendMessage(text=admin_reply_approved(thai_date_str)))
+
+
+def _relink_registered_menu_if_needed(event, user_id):
+    """If user is already registered or admin, refresh their Rich Menu and inform them."""
+    if user_id == Config.ADMIN_USER_ID or check_is_registered(user_id):
+        try:
+            from app.modules.rich_menu import link_admin_menu, link_member_menu
+            if user_id == Config.ADMIN_USER_ID:
+                link_admin_menu()
+            else:
+                link_member_menu(user_id)
+        except Exception as e:
+            print(f"Rich Menu re-link error (non-critical): {e}")
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=UNREGISTERED_TAP_ALREADY_REGISTERED))
+        return True
+    return False
 
 
 def _handle_start_registration(event, user_id):
     """Sends the registration instruction text to unregistered users"""
+    if _relink_registered_menu_if_needed(event, user_id):
+        return
     line_bot_api.reply_message(event.reply_token, TextSendMessage(text=UNREGISTERED_WELCOME))
 
 
 def _handle_default_help(event, user_id):
     """Provides information on how to register and start using the bot"""
+    if _relink_registered_menu_if_needed(event, user_id):
+        return
     line_bot_api.reply_message(event.reply_token, TextSendMessage(text=UNREGISTERED_HELP))
