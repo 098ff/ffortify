@@ -13,6 +13,10 @@
 * **📅 Smart Due Date Calculation:** Automatically calculates the next billing cycle based on the user's input (supports Thai month names).
 * **🧹 Auto Cleanup:** Automatically removes temporary slip images from the database if the user doesn't complete the submission within a set time (powered by APScheduler).
 
+### 🎛️ Rich Menu — Default / Unregistered (2 buttons)
+* **📝 ลงทะเบียน** — Show registration format and instructions (`#regis`).
+* **❓ คำสั่ง** — Explain how registration works and how to get started.
+
 ### 🎛️ Rich Menu — Member (3 buttons)
 * **📋 ดูรายการ** — View personal transaction history separated by paid and pending status, including overdue detection.
 * **💸 ส่งสลิป** — Start payment flow (send slip image → type `#โอน` with details).
@@ -95,6 +99,7 @@ All user-facing features are accessed **exclusively via Rich Menu buttons**. The
 
 5.  **Prepare Rich Menu Images**
     Ensure the `assets/` directory contains:
+    * `default_rich_menu.png` (2500×843px, 2 zones)
     * `member_rich_menu.png` (2500×843px, 3 zones)
     * `admin_rich_menu.png` (2500×1686px, 4 zones in 2×2 grid)
 
@@ -132,6 +137,10 @@ All user-facing features are accessed **exclusively via Rich Menu buttons**. The
 ```text
 ffortify/
 ├── app/
+│   ├── messages/                # Centralized Bot Messages
+│   │   ├── __init__.py
+│   │   ├── no_param.py          # Static response messages
+│   │   └── with_param.py        # Dynamic response formatters
 │   ├── modules/
 │   │   ├── handlers/            # Event Handlers
 │   │   │   ├── __init__.py      # Handler exports
@@ -150,11 +159,15 @@ ffortify/
 │   │   ├── const.py             # Thai month constants
 │   │   ├── date_time.py         # Date/time utilities
 │   │   └── validators.py        # Input validation
-│   ├── main.py                  # Define FastAPI + startup (scheduler, rich menus)
+│   ├── main.py                  # FastAPI app + startup (scheduler, rich menus)
 │   └── routes.py                # FastAPI Routes (Webhook /callback, slip serving)
 ├── assets/                      # Static assets
+│   ├── default_rich_menu.png    # Default Rich Menu image (2500×843, 2 zones)
 │   ├── member_rich_menu.png     # Member Rich Menu image (2500×843, 3 zones)
 │   └── admin_rich_menu.png      # Admin Rich Menu image (2500×1686, 4 zones)
+├── tests/                       # Automated Unit Tests
+│   ├── test_validators_and_dates.py
+│   └── test_flows.py
 ├── .env                         # Environment Variables (Ignored)
 ├── .gitignore
 ├── requirements.txt             # Dependencies
@@ -175,7 +188,9 @@ ffortify/
 | `tel_number` | string | Phone number |
 | `email` | string | Email address |
 | `is_registered` | boolean | Registration status |
+| `registered_at` | datetime | Registration timestamp |
 | `next_due_date` | datetime | Next payment due date |
+| `last_transaction_id` | string | Latest approved transaction ID |
 | `temp_slip_id` | string | Temporary slip file ID |
 
 ### `transactions` collection
@@ -200,5 +215,6 @@ ffortify/
 ### `rich_menus` collection
 | Field | Type | Description |
 |-------|------|-------------|
-| `role` | string | `member` / `admin` |
+| `role` | string | `default` / `member` / `admin` / `_version` |
 | `rich_menu_id` | string | LINE Rich Menu ID |
+| `version` | string | Stored layout version (`_version` record) |

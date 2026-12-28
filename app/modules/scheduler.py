@@ -1,9 +1,11 @@
 from apscheduler.schedulers.background import BackgroundScheduler
 from linebot.models import TextSendMessage
 from app.modules.line_api import line_bot_api
-from app.setup.database import get_all_users, cleanup_expired_slips
+from app.setup.database import get_all_registered_users, cleanup_expired_slips
 from app.setup.config import Config
 from app.utils.date_time import get_thai_time
+from app.messages.no_param import MONTHLY_REMINDER_MSG
+from app.messages.with_param import scheduler_month_end_overdue
 
 scheduler = BackgroundScheduler(timezone="Asia/Bangkok")
 
@@ -15,7 +17,7 @@ def monthly_reminder():
     try:
         line_bot_api.push_message(
             Config.GROUP_ID_TO_ALERT,
-            TextSendMessage(text="📢 แจ้งเตือน: วันที่ 13 แล้ว พี่ ๆ อย่าลืมจ่ายค่า Spotify น้า")
+            TextSendMessage(text=MONTHLY_REMINDER_MSG)
         )
         print("Reminder sent.")
     except Exception as e:
@@ -29,16 +31,19 @@ def month_end_check():
     now = get_thai_time().replace(tzinfo=None)
     unpaid_users = []
 
-    for user in get_all_users():
+    for user in get_all_registered_users():
         if user.get("next_due_date") and user["next_due_date"] <= now:
             unpaid_users.append(user.get("nickname", "Unknown"))
 
     if unpaid_users:
-        msg = "⚠️ สิ้นเดือนแล้ว! มียอดค้างชำระจาก:\n" + "\n".join(unpaid_users)
-        line_bot_api.push_message(
-            Config.GROUP_ID_TO_ALERT,
-            TextSendMessage(text=msg)
-        )
+        try:
+            msg = scheduler_month_end_overdue(unpaid_users)
+            line_bot_api.push_message(
+                Config.GROUP_ID_TO_ALERT,
+                TextSendMessage(text=msg)
+            )
+        except Exception as e:
+            print(f"Month-end Check Error: {e}")
 
 
 def start_scheduler():
