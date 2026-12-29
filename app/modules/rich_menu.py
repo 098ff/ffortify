@@ -109,12 +109,11 @@ MEMBER_RICH_MENU = {
 
 
 # -----------------------------------------------
-# Admin Rich Menu Definition (4 areas, 2x2 grid)
-# Layout: [สถานะสมาชิก] [ลบประวัติ]
-#         [ดูสลิป      ] [คำสั่ง   ]
+# Admin Rich Menu Definition (2 areas, 2500x843)
+# Layout: [สมาชิก] [ดูสลิป]
 # -----------------------------------------------
 ADMIN_RICH_MENU = {
-    "size": {"width": 2500, "height": 1686},
+    "size": {"width": 2500, "height": 843},
     "selected": True,
     "name": "Admin Menu",
     "chatBarText": "🔧 เมนูแอดมิน",
@@ -123,36 +122,18 @@ ADMIN_RICH_MENU = {
             "bounds": {"x": 0, "y": 0, "width": 1250, "height": 843},
             "action": {
                 "type": "postback",
-                "label": "สถานะสมาชิก",
+                "label": "สมาชิก",
                 "data": "action=admin_all_status",
-                "displayText": "📊 ดูสถานะสมาชิกทั้งหมด"
+                "displayText": "👥 จัดการสมาชิก"
             }
         },
         {
             "bounds": {"x": 1250, "y": 0, "width": 1250, "height": 843},
             "action": {
                 "type": "postback",
-                "label": "ลบประวัติ",
-                "data": "action=admin_delete_menu",
-                "displayText": "🗑️ ลบประวัติรายการ"
-            }
-        },
-        {
-            "bounds": {"x": 0, "y": 843, "width": 1250, "height": 843},
-            "action": {
-                "type": "postback",
                 "label": "ดูสลิป",
-                "data": "action=admin_view_slip_prompt",
-                "displayText": "🖼️ ดูสลิปรายการ"
-            }
-        },
-        {
-            "bounds": {"x": 1250, "y": 843, "width": 1250, "height": 843},
-            "action": {
-                "type": "postback",
-                "label": "คำสั่ง",
-                "data": "action=admin_help",
-                "displayText": "❓ ดูคำสั่งทั้งหมด"
+                "data": "action=admin_slip_center",
+                "displayText": "🧾 ดูสลิปรายการ"
             }
         }
     ]
@@ -391,8 +372,7 @@ def force_recreate_all():
 
 
 # Bump this version when Rich Menu layout/areas/images change.
-# On startup, if the stored version doesn't match, menus are force-recreated.
-RICH_MENU_VERSION = "14"
+RICH_MENU_VERSION = "17-flex"
 
 
 def initialize_rich_menus():

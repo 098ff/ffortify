@@ -43,10 +43,10 @@ def registration_error_prompt(err_msg: str) -> str:
         f"❌ {err_msg}\n\n"
         "ตัวอย่างการพิมพ์:\n"
         "#regis\n"
-        "[REDACTED_NAME]\n"
-        "[REDACTED_NICKNAME]\n"
-        "[REDACTED_PHONE]\n"
-        "[REDACTED_EMAIL]"
+        "สมชาย ใจดี\n"
+        "ชาย\n"
+        "0800000000\n"
+        "example@gmail.com"
     )
 
 def slip_submission_duplicate(paid_str: str) -> str:

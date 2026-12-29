@@ -1,30 +1,44 @@
+import os
 from urllib.parse import parse_qs
-from linebot.models import PostbackEvent, TextSendMessage
+from linebot.models import PostbackEvent, TextSendMessage, FlexSendMessage, ImageSendMessage
 from app.modules.line_api import line_bot_api, handler
 from app.setup.database import (
-    get_transaction, get_user, update_user_payment, 
-    complete_transaction, reject_transaction,
+    get_transaction, get_user,
     get_user_transactions, get_all_member_statuses,
-    soft_delete_transactions, hard_delete_transactions,
-    check_is_registered
+    get_slips_archive, soft_delete_transactions, hard_delete_transactions,
+    check_is_registered, has_pending_transaction
 )
 from app.setup.config import Config
-from app.utils.date_time import calculate_next_due_date_from_text, THAI_MONTHS, get_thai_time, get_thai_month_year
+from app.utils.date_time import get_thai_time, get_thai_month_year
+from app.modules.payment_service import (
+    approve_payment_transaction,
+    reject_payment_transaction,
+)
 from app.ui.flex_messages import (
-    create_user_transactions_text, create_admin_status_text
+    create_welcome_register_flex,
+    create_default_help_flex,
+    create_member_status_flex,
+    create_payment_guide_flex,
+    create_member_help_flex,
+    create_admin_members_flex,
+    create_admin_member_detail_flex,
+    create_admin_slip_center_flex,
+    create_slip_detail_flex,
+    create_delete_confirm_flex,
 )
 from app.messages.no_param import (
     CANCEL_DELETE, NOT_FOUND_TRANSACTION, REGISTRATION_PROMPT,
-    REGISTRATION_PROMPT_WITH_FORMAT, MEMBER_HELP, START_PAYMENT,
+    REGISTRATION_PROMPT_WITH_FORMAT,
     ADMIN_ONLY, ADMIN_DELETE_MENU_PROMPT, ADMIN_VIEW_SLIP_PROMPT,
     ADMIN_HELP, ADMIN_CONFIRM_DELETE_MISSING_DATA, REJECT_REPLY,
-    REJECT_PUSH_MSG, UNREGISTERED_WELCOME, UNREGISTERED_HELP,
+    ADMIN_VIEW_SLIP_NO_SLIP, USER_NOT_FOUND,
     UNREGISTERED_TAP_ALREADY_REGISTERED
 )
 from app.messages.with_param import (
-    admin_already_processed, admin_push_approved, admin_reply_approved,
+    admin_already_processed, admin_reply_approved,
     admin_soft_delete_success, admin_hard_delete_success
 )
+
 
 @handler.add(PostbackEvent)
 def handle_postback(event):
@@ -37,6 +51,10 @@ def handle_postback(event):
     # --- Member Postback Actions ---
     if action == 'my_transactions':
         _handle_my_transactions(event, user_id)
+        return
+
+    if action == 'member_view_latest_slip':
+        _handle_member_view_latest_slip(event, user_id)
         return
 
     if action == 'start_payment':
@@ -59,6 +77,26 @@ def handle_postback(event):
     # --- Admin Postback Actions ---
     if action == 'admin_all_status':
         _handle_admin_all_status(event, user_id)
+        return
+
+    if action == 'admin_member_detail':
+        _handle_admin_member_detail(event, user_id, params)
+        return
+
+    if action == 'admin_slip_center':
+        _handle_admin_slip_center(event, user_id)
+        return
+
+    if action == 'admin_view_latest_slip':
+        _handle_admin_view_latest_slip(event, user_id, params)
+        return
+
+    if action == 'admin_view_tx_slip':
+        _handle_admin_view_tx_slip(event, user_id, params)
+        return
+
+    if action == 'admin_prompt_delete':
+        _handle_admin_prompt_delete(event, user_id, params)
         return
 
     if action == 'admin_delete_menu':
@@ -103,11 +141,7 @@ def handle_postback(event):
     if action == 'approve':
         _process_approve(event, transaction, tx_id)
     elif action == 'reject':
-        reject_transaction(tx_id)
-        try:
-            line_bot_api.push_message(transaction['uid'], TextSendMessage(text=REJECT_PUSH_MSG))
-        except Exception as e:
-            print(f"Push reject notify error (non-critical): {e}")
+        reject_payment_transaction(transaction, tx_id)
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=REJECT_REPLY))
 
 
@@ -116,7 +150,7 @@ def handle_postback(event):
 # ============================================================
 
 def _handle_my_transactions(event, user_id):
-    """Member views their own transactions (paid vs pending) + due date status"""
+    """Member views their status & transactions via white-purple Flex Card"""
     if not check_is_registered(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=REGISTRATION_PROMPT))
         return
@@ -124,63 +158,228 @@ def _handle_my_transactions(event, user_id):
     user = get_user(user_id)
     nickname = user.get('nickname', 'ไม่ทราบ')
     transactions = get_user_transactions(user_id)
-
-    reply_parts = []
-
-    # Transaction list
-    tx_text = create_user_transactions_text(transactions, nickname)
-    reply_parts.append(tx_text)
-
-    # Add next due date status (Thai timezone UTC+7)
     next_due = user.get('next_due_date')
+
+    is_overdue = False
     if next_due:
         now = get_thai_time().replace(tzinfo=None)
-        month_str = get_thai_month_year(next_due)
-
-        if next_due > now:
-            reply_parts.append(f"\n📅 รอบบิลถัดไป: 13 {month_str}")
-            reply_parts.append("🟢 สถานะ: ปกติ")
-        else:
-            reply_parts.append(f"\n📅 ครบกำหนดรอบ: 13 {month_str}")
-            reply_parts.append("🔴 สถานะ: เลยกำหนดชำระ!")
+        is_overdue = next_due <= now
+        next_due_thai = f"13 {get_thai_month_year(next_due)}"
     else:
-        reply_parts.append("\n📅 ยังไม่มีกำหนดชำระรอบถัดไป")
+        next_due_thai = "ยังไม่มีกำหนดชำระรอบถัดไป"
 
-    reply = "\n".join(reply_parts)
-    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply))
+    flex = create_member_status_flex(
+        nickname=nickname,
+        next_due_thai=next_due_thai,
+        is_overdue=is_overdue,
+        has_pending=has_pending_transaction(user_id),
+        transactions=transactions,
+    )
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(alt_text=f"สถานะและรายการของพี่{nickname}", contents=flex),
+    )
+
+
+def _handle_member_view_latest_slip(event, user_id):
+    """Member views their own latest slip image"""
+    if not check_is_registered(user_id):
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=REGISTRATION_PROMPT))
+        return
+
+    user = get_user(user_id)
+    nickname = user.get('nickname', 'ไม่ทราบ') if user else 'ไม่ทราบ'
+    txs = get_user_transactions(user_id)
+    latest_with_slip = next((tx for tx in txs if tx.get("slip_id")), None)
+    if not latest_with_slip:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_VIEW_SLIP_NO_SLIP))
+        return
+
+    base_url = os.environ.get("BASE_URL", "http://localhost:8000")
+    image_url = f"{base_url}/slip/{latest_with_slip['slip_id']}"
+    line_bot_api.reply_message(
+        event.reply_token,
+        [
+            ImageSendMessage(original_content_url=image_url, preview_image_url=image_url),
+            FlexSendMessage(
+                alt_text="สลิปล่าสุดของฉัน",
+                contents=create_slip_detail_flex(nickname, latest_with_slip, allow_admin_actions=False),
+            ),
+        ],
+    )
 
 
 def _handle_start_payment(event, user_id):
-    """Member initiates payment flow via Rich Menu"""
+    """Member initiates payment flow via Rich Menu (Flex Guide)"""
     if not check_is_registered(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=REGISTRATION_PROMPT_WITH_FORMAT))
         return
 
-    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=START_PAYMENT))
+    user = get_user(user_id)
+    nickname = user.get('nickname') if user else None
+    flex = create_payment_guide_flex(step=1, nickname=nickname)
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(alt_text="ขั้นตอนส่งสลิปชำระเงิน", contents=flex),
+    )
 
 
 def _handle_member_help(event, user_id):
-    """Req 4.1: Member views all available commands"""
-    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=MEMBER_HELP))
+    """Member views available actions as a Flex Card"""
+    flex = create_member_help_flex()
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(alt_text="คู่มือใช้งานสำหรับสมาชิก", contents=flex),
+    )
 
 
 # ============================================================
-# ADMIN POSTBACK HANDLERS
+# ADMIN POSTBACK HANDLERS (2-BUTTON RICH MENU: สมาชิก | ดูสลิป)
 # ============================================================
 
 def _handle_admin_all_status(event, user_id):
-    """Admin views all member statuses"""
+    """Admin views interactive member list Flex Message"""
     if user_id != Config.ADMIN_USER_ID:
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_ONLY))
         return
 
     statuses = get_all_member_statuses()
-    reply = create_admin_status_text(statuses)
-    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply))
+    flex = create_admin_members_flex(statuses)
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(alt_text="รายชื่อสมาชิกทั้งหมด", contents=flex),
+    )
+
+
+def _handle_admin_member_detail(event, user_id, params):
+    """Admin clicks a member name to inspect details, next due amount, slip & delete"""
+    if user_id != Config.ADMIN_USER_ID:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_ONLY))
+        return
+
+    target_uid = params.get('uid')
+    if not target_uid:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_CONFIRM_DELETE_MISSING_DATA))
+        return
+
+    statuses = get_all_member_statuses()
+    member_info = next((m for m in statuses if m.get("user_id") == target_uid), None)
+    if not member_info:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=USER_NOT_FOUND))
+        return
+
+    flex = create_admin_member_detail_flex(member_info)
+    nick = member_info.get("nickname", "สมาชิก")
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(alt_text=f"ข้อมูลสมาชิก: {nick}", contents=flex),
+    )
+
+
+def _handle_admin_slip_center(event, user_id):
+    """Admin opens Slip Center Flex (Pending approvals + Member slip lookup)"""
+    if user_id != Config.ADMIN_USER_ID:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_ONLY))
+        return
+
+    pending_slips = get_slips_archive(status="pending")
+    statuses = get_all_member_statuses()
+    flex = create_admin_slip_center_flex(pending_slips, statuses)
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(alt_text="ศูนย์ดูสลิปแอดมิน", contents=flex),
+    )
+
+
+def _send_admin_slip_response(event, nickname, tx_data):
+    slip_id = tx_data.get("slip_id")
+    if not slip_id:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_VIEW_SLIP_NO_SLIP))
+        return
+
+    base_url = os.environ.get("BASE_URL", "http://localhost:8000")
+    image_url = f"{base_url}/slip/{slip_id}"
+    line_bot_api.reply_message(
+        event.reply_token,
+        [
+            ImageSendMessage(original_content_url=image_url, preview_image_url=image_url),
+            FlexSendMessage(
+                alt_text=f"รายละเอียดสลิปของ {nickname}",
+                contents=create_slip_detail_flex(nickname, tx_data, allow_admin_actions=True),
+            ),
+        ],
+    )
+
+
+def _handle_admin_view_latest_slip(event, user_id, params):
+    """Admin views latest slip of a selected member"""
+    if user_id != Config.ADMIN_USER_ID:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_ONLY))
+        return
+
+    target_uid = params.get('uid')
+    if not target_uid:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_CONFIRM_DELETE_MISSING_DATA))
+        return
+
+    target_user = get_user(target_uid)
+    nickname = target_user.get('nickname', 'ไม่ทราบ') if target_user else 'ไม่ทราบ'
+    txs = get_user_transactions(target_uid)
+    latest_with_slip = next((tx for tx in txs if tx.get("slip_id")), None)
+    if not latest_with_slip:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_VIEW_SLIP_NO_SLIP))
+        return
+
+    _send_admin_slip_response(event, nickname, latest_with_slip)
+
+
+def _handle_admin_view_tx_slip(event, user_id, params):
+    """Admin views slip image for a specific transaction ID"""
+    if user_id != Config.ADMIN_USER_ID:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_ONLY))
+        return
+
+    tx_id = params.get('txid')
+    if not tx_id:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=NOT_FOUND_TRANSACTION))
+        return
+
+    tx_data = get_transaction(tx_id)
+    if not tx_data:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=NOT_FOUND_TRANSACTION))
+        return
+
+    target_user = get_user(tx_data.get('uid'))
+    nickname = target_user.get('nickname', 'ไม่ทราบ') if target_user else 'ไม่ทราบ'
+    _send_admin_slip_response(event, nickname, tx_data)
+
+
+def _handle_admin_prompt_delete(event, user_id, params):
+    """Admin taps Delete from Member Detail Flex card"""
+    if user_id != Config.ADMIN_USER_ID:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_ONLY))
+        return
+
+    target_uid = params.get('uid')
+    if not target_uid:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_CONFIRM_DELETE_MISSING_DATA))
+        return
+
+    target_user = get_user(target_uid)
+    if not target_user:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=USER_NOT_FOUND))
+        return
+
+    nickname = target_user.get("nickname", "ไม่ทราบ")
+    flex = create_delete_confirm_flex(nickname, target_uid)
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(alt_text="ยืนยันการลบข้อมูล", contents=flex),
+    )
 
 
 def _handle_admin_delete_menu(event, user_id):
-    """Admin initiates delete flow"""
+    """Admin initiates delete flow via text prompt fallback"""
     if user_id != Config.ADMIN_USER_ID:
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_ONLY))
         return
@@ -189,7 +388,7 @@ def _handle_admin_delete_menu(event, user_id):
 
 
 def _handle_admin_view_slip_prompt(event, user_id):
-    """Admin initiates slip view flow"""
+    """Admin initiates slip view flow via text prompt fallback"""
     if user_id != Config.ADMIN_USER_ID:
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_ONLY))
         return
@@ -198,7 +397,7 @@ def _handle_admin_view_slip_prompt(event, user_id):
 
 
 def _handle_admin_help(event, user_id):
-    """Req 5.1: Admin views all available commands"""
+    """Admin views all available commands"""
     if user_id != Config.ADMIN_USER_ID:
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ADMIN_ONLY))
         return
@@ -249,33 +448,11 @@ def _handle_confirm_hard_delete(event, user_id, params):
 
 
 # ============================================================
-# EXISTING APPROVE HANDLER
+# APPROVE & UNREGISTERED HANDLERS
 # ============================================================
 
 def _process_approve(event, tx_data, tx_id):
-    user_id = tx_data['uid']
-    months = int(tx_data['cnt_month'])
-    billing_txt = tx_data['billing'] 
-
-    new_due_date = calculate_next_due_date_from_text(billing_txt, months)
-    
-    if not new_due_date:
-        from app.utils.date_time import calculate_next_bill_date
-        user_record = get_user(user_id)
-        current_due = user_record.get('next_due_date') if user_record else None
-        new_due_date = calculate_next_bill_date(current_due, months)
-
-    update_user_payment(user_id, tx_id, new_due_date)
-    complete_transaction(tx_id)
-
-    thai_year = new_due_date.year + 543
-    thai_month = THAI_MONTHS[new_due_date.month-1]
-    thai_date_str = f"13 {thai_month} {str(thai_year)[2:]}" 
-
-    try:
-        line_bot_api.push_message(user_id, TextSendMessage(text=admin_push_approved(thai_date_str)))
-    except Exception as e:
-        print(f"Push approve notify error (non-critical): {e}")
+    thai_date_str = approve_payment_transaction(tx_data, tx_id)
     line_bot_api.reply_message(event.reply_token, TextSendMessage(text=admin_reply_approved(thai_date_str)))
 
 
@@ -296,14 +473,26 @@ def _relink_registered_menu_if_needed(event, user_id):
 
 
 def _handle_start_registration(event, user_id):
-    """Sends the registration instruction text to unregistered users"""
+    """Sends white-purple registration Flex card to unregistered users"""
     if _relink_registered_menu_if_needed(event, user_id):
         return
-    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=UNREGISTERED_WELCOME))
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(
+            alt_text="ลงทะเบียนสมาชิก Spotify",
+            contents=create_welcome_register_flex(),
+        ),
+    )
 
 
 def _handle_default_help(event, user_id):
-    """Provides information on how to register and start using the bot"""
+    """Provides white-purple Flex help card on how to register"""
     if _relink_registered_menu_if_needed(event, user_id):
         return
-    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=UNREGISTERED_HELP))
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(
+            alt_text="วิธีใช้งานและลงทะเบียน",
+            contents=create_default_help_flex(),
+        ),
+    )

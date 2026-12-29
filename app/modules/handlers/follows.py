@@ -1,15 +1,21 @@
-from linebot.models import FollowEvent, TextSendMessage
+from linebot.models import FollowEvent, FlexSendMessage
 from app.modules.line_api import line_bot_api, handler
 from app.setup.config import Config
 from app.setup.database import check_is_registered
+from app.ui.flex_messages import create_welcome_register_flex
 
-from app.messages.no_param import FOLLOW_WELCOME
 
 @handler.add(FollowEvent)
 def handle_follow(event):
     user_id = event.source.user_id
 
-    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=FOLLOW_WELCOME))
+    line_bot_api.reply_message(
+        event.reply_token,
+        FlexSendMessage(
+            alt_text="สวัสดีค่า น้องฝอยพร้อมให้บริการ!",
+            contents=create_welcome_register_flex(),
+        ),
+    )
 
     # Keep role-appropriate Rich Menu on follow/unblock
     try:

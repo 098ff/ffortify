@@ -174,6 +174,16 @@ def get_all_member_statuses():
             sort=[("approved_at", -1)]
         )
 
+        # หา Transaction ล่าสุดทั้งหมด (รวม pending เพื่อใช้แสดงในหน้า Admin detail)
+        most_recent_tx = transactions_col.find_one(
+            {"uid": user_id, "is_deleted": {"$ne": True}},
+            sort=[("created_at", -1)]
+        )
+        pending_tx = transactions_col.find_one(
+            {"uid": user_id, "status": "pending", "is_deleted": {"$ne": True}},
+            sort=[("created_at", -1)]
+        )
+
         last_paid_date = latest_tx.get("approved_at") if latest_tx else None
         
         # เช็คว่า overdue หรือไม่ (อ้างอิงเวลาไทย UTC+7)
@@ -186,14 +196,79 @@ def get_all_member_statuses():
         result.append({
             "user_id": user_id,
             "first_name": first_name,
+            "last_name": member.get("last_name", ""),
             "nickname": nickname,
+            "tel_number": member.get("tel_number", ""),
+            "email": member.get("email", ""),
             "next_due_date": next_due,
+            "next_amount": Config.MONTHLY_PRICE,
             "last_paid_date": last_paid_date,
             "is_overdue": is_overdue,
-            "billing": latest_tx.get("billing", "-") if latest_tx else "-"
+            "has_pending": pending_tx is not None,
+            "billing": latest_tx.get("billing", "-") if latest_tx else "-",
+            "latest_tx": most_recent_tx,
+            "latest_slip_id": most_recent_tx.get("slip_id") if most_recent_tx else None,
         })
 
     return result
+
+
+def update_user_profile(user_id, first_name=None, last_name=None, nickname=None, tel=None, email=None, next_due_date=None):
+    """อัปเดตข้อมูลโปรไฟล์หรือวันครบกำหนดชำระของสมาชิก"""
+    updates = {}
+    if first_name is not None:
+        updates["first_name"] = first_name
+    if last_name is not None:
+        updates["last_name"] = last_name
+    if nickname is not None:
+        updates["nickname"] = nickname
+    if tel is not None:
+        updates["tel_number"] = tel
+    if email is not None:
+        updates["email"] = email
+    if next_due_date is not None:
+        updates["next_due_date"] = next_due_date
+
+    if updates:
+        users_col.update_one({"user_id": user_id}, {"$set": updates})
+
+
+def get_slips_archive(nickname=None, status=None):
+    """ดึงรายการธุรกรรมและสลิปทั้งหมด (ไม่รวม soft-deleted) สำหรับหน้า Admin ดูสลิป"""
+    query = {"is_deleted": {"$ne": True}}
+    if status and status != "all":
+        query["status"] = status
+
+    txs = list(transactions_col.find(query, sort=[("created_at", -1)]))
+    users_by_id = {
+        u.get("user_id"): u
+        for u in users_col.find({"is_registered": True})
+    }
+
+    items = []
+    q_nick = nickname.strip().lower() if nickname else ""
+    for tx in txs:
+        uid = tx.get("uid")
+        user = users_by_id.get(uid, {})
+        u_nick = user.get("nickname", "ไม่ทราบ")
+        u_fname = user.get("first_name", "")
+        if q_nick and q_nick not in u_nick.lower() and q_nick not in u_fname.lower():
+            continue
+        items.append({
+            "tx_id": str(tx.get("_id")),
+            "user_id": uid,
+            "nickname": u_nick,
+            "first_name": u_fname,
+            "amount": tx.get("amount", 0),
+            "cnt_month": tx.get("cnt_month", 1),
+            "billing": tx.get("billing", "-"),
+            "status": tx.get("status", "pending"),
+            "slip_id": tx.get("slip_id"),
+            "created_at": tx.get("created_at"),
+            "approved_at": tx.get("approved_at"),
+        })
+
+    return items
 
 
 def soft_delete_transactions(user_id):

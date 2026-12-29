@@ -19,7 +19,8 @@ from app.setup.config import Config
 from app.utils.date_time import get_thai_month_year, parse_month_year, calculate_next_due_date_from_text
 from app.utils.validators import validate_slip_format
 from app.ui.flex_messages import (
-    create_admin_flex, create_members_list_text, create_delete_confirm_flex
+    create_admin_flex, create_members_list_text, create_delete_confirm_flex,
+    create_payment_guide_flex
 )
 from app.messages.no_param import (
     REGISTRATION_PROMPT_WITH_FORMAT, ADMIN_GROUP_ID_REPLY,
@@ -183,7 +184,14 @@ def handle_image_message(event):
         if old_slip_id and old_slip_id != file_id:
             delete_file_from_storage(old_slip_id)
 
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=SLIP_SUBMISSION_FLOW_STEP2))
+        nick = existing_user.get("nickname") if existing_user else None
+        line_bot_api.reply_message(
+            event.reply_token,
+            FlexSendMessage(
+                alt_text="ได้รับสลิปแล้ว! กรอกรายละเอียด #โอน",
+                contents=create_payment_guide_flex(step=2, nickname=nick),
+            ),
+        )
 
     except Exception as e:
         print(f"Error saving image: {e}")
@@ -279,7 +287,7 @@ def _process_admin_view_slip(event, msg):
     """
     Admin views a specific transaction's slip image
     Format: #ดูสลิป [ชื่อเล่น] [เดือน] [ปี]
-    Example: #ดูสลิป [REDACTED_NICKNAME] ม.ค. 68
+    Example: #ดูสลิป ชาย ม.ค. 68
     """
     try:
         parts = msg.replace("#ดูสลิป", "").strip()
