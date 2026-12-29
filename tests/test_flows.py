@@ -1,7 +1,8 @@
 import os
 import unittest
+from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 os.environ.setdefault("CHANNEL_ACCESS_TOKEN", "test_token")
 os.environ.setdefault("CHANNEL_SECRET", "test_secret")
@@ -9,12 +10,12 @@ os.environ.setdefault("MONGO_URI", "mongodb://localhost:27017/test_db")
 os.environ.setdefault("ADMIN_USER_ID", "U_ADMIN")
 os.environ.setdefault("GROUP_ID_TO_ALERT", "G_ALERT")
 
+from linebot.models import FlexSendMessage, ImageSendMessage
 from app.modules.handlers import follows, messages, postbacks
-from app.modules import scheduler
+from app.modules import rich_menu, scheduler
 from app.setup import database
+from app.ui import flex_messages
 from app.messages.no_param import (
-    FOLLOW_WELCOME,
-    UNREGISTERED_WELCOME,
     UNREGISTERED_TAP_ALREADY_REGISTERED,
     SLIP_SUBMISSION_PENDING_EXISTS,
     SLIP_SUBMISSION_SUCCESS,
@@ -51,7 +52,9 @@ class TestFollowAndRegistrationFlows(unittest.TestCase):
         )
         follows.handle_follow(event)
         mock_api.reply_message.assert_called_once()
-        self.assertEqual(mock_api.reply_message.call_args[0][1].text, FOLLOW_WELCOME)
+        reply_msg = mock_api.reply_message.call_args[0][1]
+        self.assertIsInstance(reply_msg, FlexSendMessage)
+        self.assertEqual(reply_msg.contents.type, "bubble")
         mock_link_admin.assert_called_once()
 
     @patch("app.modules.rich_menu.link_member_menu")
@@ -63,11 +66,11 @@ class TestFollowAndRegistrationFlows(unittest.TestCase):
     ):
         event = _make_text_event(
             "U_MEMBER_1",
-            "#regis\nชนัดดา คนชม\nฝ้าย\n0812345678\nfforfaii@gmail.com",
+            "#regis\nสมชาย ใจดี\nชาย\n0800000000\nexample@gmail.com",
         )
         messages.handle_text_message(event)
         mock_reg_user.assert_called_once_with(
-            "U_MEMBER_1", "ชนัดดา", "คนชม", "ฝ้าย", "0812345678", "fforfaii@gmail.com"
+            "U_MEMBER_1", "สมชาย", "ใจดี", "ชาย", "0800000000", "example@gmail.com"
         )
         mock_link_member.assert_called_once_with("U_MEMBER_1")
         self.assertIn("ลงทะเบียนสำเร็จ", mock_api.reply_message.call_args[0][1].text)
@@ -85,7 +88,7 @@ class TestFollowAndRegistrationFlows(unittest.TestCase):
 
         mock_api.reset_mock()
         bad_email_event = _make_text_event(
-            "U_1", "#regis\nสมชาย ใจดี\nชาย\n0812345678\ninvalid_email"
+            "U_1", "#regis\nสมชาย ใจดี\nชาย\n0800000000\ninvalid_email"
         )
         messages.handle_text_message(bad_email_event)
         self.assertIn(
@@ -100,7 +103,9 @@ class TestUnregisteredAndPostbackFlows(unittest.TestCase):
     def test_unregistered_taps_start_registration(self, mock_api, mock_reg):
         event = _make_postback_event("U_NEW", "action=start_registration")
         postbacks.handle_postback(event)
-        self.assertEqual(mock_api.reply_message.call_args[0][1].text, UNREGISTERED_WELCOME)
+        reply_msg = mock_api.reply_message.call_args[0][1]
+        self.assertIsInstance(reply_msg, FlexSendMessage)
+        self.assertEqual(reply_msg.contents.styles.body.background_color, "#FFFFFF")
 
     @patch("app.modules.rich_menu.link_member_menu")
     @patch("app.modules.handlers.postbacks.check_is_registered", return_value=True)
@@ -119,13 +124,13 @@ class TestUnregisteredAndPostbackFlows(unittest.TestCase):
 
 class TestPaymentAndAdminFlows(unittest.TestCase):
     @patch("app.modules.handlers.messages.has_pending_transaction", return_value=True)
-    @patch("app.modules.handlers.messages.get_user", return_value={"user_id": "U_1", "nickname": "ฝ้าย"})
+    @patch("app.modules.handlers.messages.get_user", return_value={"user_id": "U_1", "nickname": "ชาย"})
     @patch("app.modules.handlers.messages.check_is_registered", return_value=True)
     @patch("app.modules.handlers.messages.line_bot_api")
     def test_duplicate_pending_transfer_blocked(
         self, mock_api, mock_reg, mock_get_user, mock_pending
     ):
-        event = _make_text_event("U_1", "#โอน\nฝ้าย\n41.5\n1\nม.ค. 68")
+        event = _make_text_event("U_1", "#โอน\nชาย\n41.5\n1\nม.ค. 68")
         messages.handle_text_message(event)
         self.assertEqual(
             mock_api.reply_message.call_args[0][1].text,
@@ -139,10 +144,10 @@ class TestPaymentAndAdminFlows(unittest.TestCase):
         "app.modules.handlers.messages.get_user",
         return_value={
             "user_id": "U_1",
-            "nickname": "ฝ้าย",
-            "first_name": "ชนัดดา",
-            "last_name": "คนชม",
-            "tel_number": "0812345678",
+            "nickname": "ชาย",
+            "first_name": "สมชาย",
+            "last_name": "ใจดี",
+            "tel_number": "0800000000",
             "email": "a@b.com",
             "temp_slip_id": "507f1f77bcf86cd799439011",
         },
@@ -152,30 +157,31 @@ class TestPaymentAndAdminFlows(unittest.TestCase):
     def test_transfer_submission_success(
         self, mock_api, mock_reg, mock_get_user, mock_pending, mock_create_tx, mock_users_col
     ):
-        event = _make_text_event("U_1", "#โอน\nฝ้าย\n41.5\n1\nม.ค. 68")
+        event = _make_text_event("U_1", "#โอน\nชาย\n41.5\n1\nม.ค. 68")
         messages.handle_text_message(event)
         mock_create_tx.assert_called_once()
         mock_api.push_message.assert_called_once()
         mock_users_col.update_one.assert_called_once()
         self.assertEqual(mock_api.reply_message.call_args[0][1].text, SLIP_SUBMISSION_SUCCESS)
 
-    @patch("app.modules.handlers.postbacks.complete_transaction")
-    @patch("app.modules.handlers.postbacks.update_user_payment")
+    @patch("app.modules.payment_service.complete_transaction")
+    @patch("app.modules.payment_service.update_user_payment")
     @patch(
         "app.modules.handlers.postbacks.get_transaction",
         return_value={"_id": "tx1", "uid": "U_1", "cnt_month": 1, "billing": "ม.ค. 68", "status": "pending"},
     )
+    @patch("app.modules.payment_service.line_bot_api")
     @patch("app.modules.handlers.postbacks.line_bot_api")
     def test_approve_still_replies_admin_if_push_fails(
-        self, mock_api, mock_get_tx, mock_update_pay, mock_complete
+        self, mock_postback_api, mock_service_api, mock_get_tx, mock_update_pay, mock_complete
     ):
-        mock_api.push_message.side_effect = RuntimeError("User blocked bot")
+        mock_service_api.push_message.side_effect = RuntimeError("User blocked bot")
         event = _make_postback_event("U_ADMIN", "action=approve&txid=tx1")
         postbacks.handle_postback(event)
         mock_update_pay.assert_called_once()
         mock_complete.assert_called_once_with("tx1")
-        mock_api.reply_message.assert_called_once()
-        self.assertIn("13 ก.พ. 68", mock_api.reply_message.call_args[0][1].text)
+        mock_postback_api.reply_message.assert_called_once()
+        self.assertIn("13 ก.พ. 68", mock_postback_api.reply_message.call_args[0][1].text)
 
     @patch("app.setup.database.users_col")
     @patch("app.setup.database.transactions_col")
@@ -201,6 +207,117 @@ class TestSchedulerFlows(unittest.TestCase):
         scheduler.monthly_reminder()
         mock_api.push_message.assert_called_once()
         self.assertEqual(mock_api.push_message.call_args[0][1].text, MONTHLY_REMINDER_MSG)
+
+
+class TestFlexAndAdminTwoButtonFlows(unittest.TestCase):
+    def test_admin_rich_menu_has_two_postback_buttons(self):
+        self.assertEqual(rich_menu.RICH_MENU_VERSION, "17-flex")
+        self.assertEqual(rich_menu.ADMIN_RICH_MENU["size"], {"width": 2500, "height": 843})
+        self.assertEqual(len(rich_menu.ADMIN_RICH_MENU["areas"]), 2)
+        self.assertEqual(
+            rich_menu.ADMIN_RICH_MENU["areas"][0]["action"]["data"],
+            "action=admin_all_status",
+        )
+        self.assertEqual(
+            rich_menu.ADMIN_RICH_MENU["areas"][1]["action"]["data"],
+            "action=admin_slip_center",
+        )
+
+    def test_admin_members_flex_carousel_and_member_detail(self):
+        sample_members = [
+            {
+                "user_id": f"U_{i}",
+                "first_name": f"User{i}",
+                "last_name": "Test",
+                "nickname": f"Nick{i}",
+                "tel_number": "0800000000",
+                "email": f"u{i}@example.com",
+                "next_due_date": datetime(2026, 12, 13, 23, 59, 59),
+                "next_amount": 41.5,
+                "last_paid_date": datetime(2026, 11, 13),
+                "is_overdue": i == 0,
+                "has_pending": i == 1,
+                "billing": "พ.ย. 69",
+                "latest_tx": {"_id": f"tx_{i}", "amount": 41.5, "cnt_month": 1, "billing": "พ.ย. 69", "status": "pending" if i == 1 else "completed", "slip_id": f"slip_{i}"},
+                "latest_slip_id": f"slip_{i}",
+            }
+            for i in range(9)
+        ]
+        members_flex = flex_messages.create_admin_members_flex(sample_members)
+        self.assertEqual(members_flex["type"], "carousel")
+        self.assertEqual(len(members_flex["contents"]), 2)
+
+        detail_flex = flex_messages.create_admin_member_detail_flex(sample_members[1])
+        self.assertEqual(detail_flex["type"], "bubble")
+        self.assertEqual(detail_flex["styles"]["body"]["backgroundColor"], "#FFFFFF")
+        footer_json = str(detail_flex["footer"])
+        self.assertIn("action=admin_view_latest_slip&uid=U_1", footer_json)
+        self.assertIn("action=admin_prompt_delete&uid=U_1", footer_json)
+        self.assertIn("action=approve&txid=tx_1", footer_json)
+
+    @patch("app.modules.handlers.postbacks.get_all_member_statuses")
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_admin_clicks_member_name_returns_detail_flex(self, mock_api, mock_statuses):
+        mock_statuses.return_value = [
+            {
+                "user_id": "U_1",
+                "first_name": "สมชาย",
+                "last_name": "ใจดี",
+                "nickname": "ชาย",
+                "tel_number": "0800000000",
+                "email": "example@gmail.com",
+                "next_due_date": datetime(2026, 12, 13, 23, 59, 59),
+                "next_amount": 41.5,
+                "last_paid_date": datetime(2026, 11, 13),
+                "is_overdue": True,
+                "has_pending": False,
+                "billing": "พ.ย. 69",
+                "latest_tx": {"_id": "tx1", "amount": 41.5, "cnt_month": 1, "billing": "พ.ย. 69", "status": "completed", "slip_id": "slip1"},
+                "latest_slip_id": "slip1",
+            }
+        ]
+        event = _make_postback_event("U_ADMIN", "action=admin_member_detail&uid=U_1")
+        postbacks.handle_postback(event)
+        reply_msg = mock_api.reply_message.call_args[0][1]
+        self.assertIsInstance(reply_msg, FlexSendMessage)
+        self.assertIn("ข้อมูลสมาชิก", reply_msg.alt_text)
+
+    @patch(
+        "app.modules.handlers.postbacks.get_user_transactions",
+        return_value=[{"_id": "tx1", "amount": 41.5, "cnt_month": 1, "billing": "พ.ย. 69", "status": "completed", "slip_id": "slip1"}],
+    )
+    @patch("app.modules.handlers.postbacks.get_user", return_value={"user_id": "U_1", "nickname": "ชาย"})
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_admin_view_latest_slip_sends_image_and_flex(self, mock_api, mock_user, mock_txs):
+        event = _make_postback_event("U_ADMIN", "action=admin_view_latest_slip&uid=U_1")
+        postbacks.handle_postback(event)
+        msgs = mock_api.reply_message.call_args[0][1]
+        self.assertIsInstance(msgs, list)
+        self.assertIsInstance(msgs[0], ImageSendMessage)
+        self.assertIsInstance(msgs[1], FlexSendMessage)
+
+    @patch("app.modules.handlers.postbacks.get_all_member_statuses", return_value=[])
+    @patch("app.modules.handlers.postbacks.get_slips_archive", return_value=[])
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_admin_slip_center_returns_flex(self, mock_api, mock_archive, mock_statuses):
+        event = _make_postback_event("U_ADMIN", "action=admin_slip_center")
+        postbacks.handle_postback(event)
+        reply_msg = mock_api.reply_message.call_args[0][1]
+        self.assertIsInstance(reply_msg, FlexSendMessage)
+
+    @patch("app.modules.handlers.postbacks.has_pending_transaction", return_value=False)
+    @patch("app.modules.handlers.postbacks.get_user_transactions", return_value=[])
+    @patch("app.modules.handlers.postbacks.get_user", return_value={"user_id": "U_1", "nickname": "ชาย", "next_due_date": datetime(2027, 1, 13)})
+    @patch("app.modules.handlers.postbacks.check_is_registered", return_value=True)
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_member_my_transactions_returns_white_purple_flex(
+        self, mock_api, mock_reg, mock_user, mock_txs, mock_pending
+    ):
+        event = _make_postback_event("U_1", "action=my_transactions")
+        postbacks.handle_postback(event)
+        reply_msg = mock_api.reply_message.call_args[0][1]
+        self.assertIsInstance(reply_msg, FlexSendMessage)
+        self.assertEqual(reply_msg.contents.styles.body.background_color, "#FFFFFF")
 
 
 if __name__ == "__main__":

@@ -49,50 +49,50 @@ class TestDateTimeUtils(unittest.TestCase):
 
 class TestSlipValidators(unittest.TestCase):
     def test_valid_single_month_slip(self):
-        msg = "#โอน\nฝ้าย\n41.5\n1\nม.ค. 68"
+        msg = "#โอน\nชาย\n41.5\n1\nม.ค. 68"
         result = validate_slip_format(msg)
         self.assertEqual(
             result,
-            {"nickname": "ฝ้าย", "amount": 41.5, "months": 1, "billing": "ม.ค. 68"},
+            {"nickname": "ชาย", "amount": 41.5, "months": 1, "billing": "ม.ค. 68"},
         )
 
     def test_valid_multi_month_slip(self):
-        msg = "#โอน\nฝ้าย\n83\n2\nธ.ค. 68 - ม.ค. 69"
+        msg = "#โอน\nชาย\n83\n2\nธ.ค. 68 - ม.ค. 69"
         result = validate_slip_format(msg)
         self.assertEqual(result["months"], 2)
         self.assertEqual(result["amount"], 83.0)
 
     def test_missing_lines_raises(self):
         with self.assertRaises(ValueError) as ctx:
-            validate_slip_format("#โอน\nฝ้าย\n41.5")
+            validate_slip_format("#โอน\nชาย\n41.5")
         self.assertEqual(str(ctx.exception), SLIP_FORMAT_MISSING_DATA)
 
     def test_invalid_and_non_positive_amount(self):
         with self.assertRaises(ValueError) as ctx:
-            validate_slip_format("#โอน\nฝ้าย\nabc\n1\nม.ค. 68")
+            validate_slip_format("#โอน\nชาย\nabc\n1\nม.ค. 68")
         self.assertEqual(str(ctx.exception), SLIP_FORMAT_INVALID_AMOUNT)
 
         with self.assertRaises(ValueError) as ctx2:
-            validate_slip_format("#โอน\nฝ้าย\n0\n1\nม.ค. 68")
+            validate_slip_format("#โอน\nชาย\n0\n1\nม.ค. 68")
         self.assertEqual(str(ctx2.exception), SLIP_FORMAT_NON_POSITIVE_AMOUNT)
 
     def test_invalid_and_non_positive_months(self):
         with self.assertRaises(ValueError) as ctx:
-            validate_slip_format("#โอน\nฝ้าย\n41.5\nabc\nม.ค. 68")
+            validate_slip_format("#โอน\nชาย\n41.5\nabc\nม.ค. 68")
         self.assertEqual(str(ctx.exception), SLIP_FORMAT_INVALID_MONTHS)
 
         with self.assertRaises(ValueError) as ctx2:
-            validate_slip_format("#โอน\nฝ้าย\n41.5\n-1\nม.ค. 68")
+            validate_slip_format("#โอน\nชาย\n41.5\n-1\nม.ค. 68")
         self.assertEqual(str(ctx2.exception), SLIP_FORMAT_NON_POSITIVE_MONTHS)
 
     def test_billing_period_mismatch(self):
         with self.assertRaises(ValueError) as ctx:
-            validate_slip_format("#โอน\nฝ้าย\n83\n2\nม.ค. 68 - มี.ค. 68")
+            validate_slip_format("#โอน\nชาย\n83\n2\nม.ค. 68 - มี.ค. 68")
         self.assertEqual(str(ctx.exception), slip_billing_month_mismatch(2, 3))
 
     def test_billing_period_unclear_multi_month(self):
         with self.assertRaises(ValueError) as ctx:
-            validate_slip_format("#โอน\nฝ้าย\n83\n2\nม.ค. 68")
+            validate_slip_format("#โอน\nชาย\n83\n2\nม.ค. 68")
         self.assertEqual(str(ctx.exception), slip_billing_unclear(2))
 
 

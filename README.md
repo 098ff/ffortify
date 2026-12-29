@@ -22,18 +22,14 @@
 * **💸 ส่งสลิป** — Start payment flow (send slip image → type `#โอน` with details).
 * **❓ คำสั่ง** — View all available commands with descriptions.
 
-### 🔧 Rich Menu — Admin (4 buttons, 2×2 grid)
-* **📊 สถานะสมาชิก** — View all member statuses with latest paid date and overdue alerts.
-* **🗑️ ลบประวัติ** — Delete member transaction history with double confirmation:
-    * **Soft Delete** — Mark as deleted (recoverable).
-    * **Hard Delete** — Permanently remove from MongoDB (irreversible).
-* **🖼️ ดูสลิป** — View a specific transaction's slip image by providing member name, month, and year.
-* **❓ คำสั่ง** — View all available admin commands with descriptions.
+### 🔧 Rich Menu — Admin (2 buttons)
+* **👥 สมาชิก** — View an interactive white–purple Flex Message directory of all members; tap any member name to inspect their next due date & amount, view their latest slip, approve/reject pending payments, or Soft/Hard delete history.
+* **🧾 ดูสลิป** — Open the Flex Slip Center (Pending approval Carousel + quick member latest-slip access & `#ดูสลิป` lookup shortcut).
 
 ### 👥 Admin Text Commands
 * `#members` — List all registered members.
 * `#check [nickname]` — Check a specific member's payment status.
-* `#ดูสลิป [nickname] [month] [year]` — View transaction slip image (e.g., `#ดูสลิป ฝ้าย ม.ค. 68`).
+* `#ดูสลิป [nickname] [month] [year]` — View transaction slip image (e.g., `#ดูสลิป ชาย ม.ค. 68`).
 * `#ลบประวัติ [nickname]` — Delete member transaction history with confirmation.
 * `MyID` — Get the admin's LINE User ID.
 * `MyGroup` — Get the Group ID (for group chat setup).
@@ -101,7 +97,7 @@ All user-facing features are accessed **exclusively via Rich Menu buttons**. The
     Ensure the `assets/` directory contains:
     * `default_rich_menu.png` (2500×843px, 2 zones)
     * `member_rich_menu.png` (2500×843px, 3 zones)
-    * `admin_rich_menu.png` (2500×1686px, 4 zones in 2×2 grid)
+    * `admin_rich_menu.png` (2500×843px, 2 zones)
 
 6.  **Run the Application**
     ```bash
@@ -148,6 +144,7 @@ ffortify/
 │   │   │   ├── messages.py      # Text/Image message logic (no duplicates with Rich Menu)
 │   │   │   └── postbacks.py     # Postback actions (Rich Menu + approve/reject + help)
 │   │   ├── line_api.py          # LINE Bot API Instance
+│   │   ├── payment_service.py   # Shared approve/reject transaction actions
 │   │   ├── rich_menu.py         # Rich Menu creation, upload & linking
 │   │   └── scheduler.py         # Job Scheduler (Auto cleanup + reminders)
 │   ├── setup/                   # Configuration & DB
@@ -164,7 +161,7 @@ ffortify/
 ├── assets/                      # Static assets
 │   ├── default_rich_menu.png    # Default Rich Menu image (2500×843, 2 zones)
 │   ├── member_rich_menu.png     # Member Rich Menu image (2500×843, 3 zones)
-│   └── admin_rich_menu.png      # Admin Rich Menu image (2500×1686, 4 zones)
+│   └── admin_rich_menu.png      # Admin Rich Menu image (2500×843, 2 zones)
 ├── tests/                       # Automated Unit Tests
 │   ├── test_validators_and_dates.py
 │   └── test_flows.py

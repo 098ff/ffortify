@@ -43,10 +43,10 @@ def registration_error_prompt(err_msg: str) -> str:
         f"❌ {err_msg}\n\n"
         "ตัวอย่างการพิมพ์:\n"
         "#regis\n"
-        "ชนัดดา คนชม\n"
-        "ฝ้าย\n"
-        "0812345678\n"
-        "fforfaii@gmail.com"
+        "สมชาย ใจดี\n"
+        "ชาย\n"
+        "0800000000\n"
+        "example@gmail.com"
     )
 
 def slip_submission_duplicate(paid_str: str) -> str:
