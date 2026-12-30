@@ -9,10 +9,13 @@ from app.setup.database import (
     get_transaction, get_user,
     get_user_transactions, get_all_member_statuses,
     get_slips_archive, soft_delete_transactions, hard_delete_transactions,
-    check_is_registered, has_pending_transaction
+    check_is_registered, get_registration_status, is_user_approved,
+    approve_registration, reject_registration, get_pending_registrations,
+    has_pending_transaction
 )
 from app.setup.config import Config
 from app.utils.date_time import get_thai_time, get_thai_month_year
+from app.utils.slip_token import build_slip_url
 from app.modules.payment_service import (
     approve_payment_transaction,
     reject_payment_transaction,
@@ -40,14 +43,14 @@ def handle_postback(event):
     if not action:
         return
 
-    user_id = event.source.user_id
+    user_id = getattr(event.source, "user_id", None)
     target = params.get('uid') or params.get('target_uid') or params.get('txid') or ''
     action_key = f"pb:{action}:{target}"
 
     with request_guard.guard(user_id, action_key) as allowed:
         if not allowed:
             return
-        if getattr(event.source, "type", "user") == "user":
+        if getattr(event.source, "type", "user") == "user" and user_id:
             start_chat_loading(user_id)
         _dispatch_postback(event, action, user_id, params)
 
@@ -128,7 +131,20 @@ def _dispatch_postback(event, action, user_id, params):
         _handle_cancel_delete(event, user_id, params)
         return
 
-    # --- Existing Transaction Approve/Reject ---
+    if action == 'approve_regis':
+        _handle_admin_approve_regis(event, user_id, params)
+        return
+
+    if action == 'reject_regis':
+        _handle_admin_reject_regis(event, user_id, params)
+        return
+
+    # --- Existing Transaction Approve/Reject (Admin only) ---
+    if action in ('approve', 'reject'):
+        if not Config.is_admin(user_id):
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
+            return
+
     tx_id = params.get('txid')
     if not tx_id:
         return
@@ -155,6 +171,15 @@ def _dispatch_postback(event, action, user_id, params):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.REJECT_REPLY))
 
 
+def _reply_unregistered_prompt(event, user_id, default_prompt: str) -> None:
+    msg = (
+        OnboardingMsg.REGIS_ALREADY_PENDING
+        if get_registration_status(user_id) == "pending"
+        else default_prompt
+    )
+    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg))
+
+
 # ============================================================
 # MEMBER POSTBACK HANDLERS
 # ============================================================
@@ -162,7 +187,7 @@ def _dispatch_postback(event, action, user_id, params):
 def _handle_my_transactions(event, user_id):
     """Member views their status & transactions via white-purple Flex Card"""
     if not check_is_registered(user_id):
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.PROMPT_SIMPLE))
+        _reply_unregistered_prompt(event, user_id, OnboardingMsg.PROMPT_SIMPLE)
         return
 
     user = get_user(user_id)
@@ -194,7 +219,7 @@ def _handle_my_transactions(event, user_id):
 def _handle_member_view_latest_slip(event, user_id):
     """Member views their own latest slip image"""
     if not check_is_registered(user_id):
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.PROMPT_SIMPLE))
+        _reply_unregistered_prompt(event, user_id, OnboardingMsg.PROMPT_SIMPLE)
         return
 
     user = get_user(user_id)
@@ -206,7 +231,7 @@ def _handle_member_view_latest_slip(event, user_id):
         return
 
     base_url = os.environ.get("BASE_URL", "http://localhost:8000")
-    image_url = f"{base_url}/slip/{latest_with_slip['slip_id']}"
+    image_url = build_slip_url(base_url, latest_with_slip['slip_id'])
     line_bot_api.reply_message(
         event.reply_token,
         [
@@ -222,7 +247,7 @@ def _handle_member_view_latest_slip(event, user_id):
 def _handle_start_payment(event, user_id):
     """Member initiates payment flow via Rich Menu (Flex Guide)"""
     if not check_is_registered(user_id):
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.PROMPT_WITH_FORMAT))
+        _reply_unregistered_prompt(event, user_id, OnboardingMsg.PROMPT_WITH_FORMAT)
         return
 
     user = get_user(user_id)
@@ -249,12 +274,13 @@ def _handle_member_help(event, user_id):
 
 def _handle_admin_all_status(event, user_id):
     """Admin views interactive member list Flex Message"""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return
 
     statuses = get_all_member_statuses()
-    flex = create_admin_members_flex(statuses)
+    pending_regs = get_pending_registrations()
+    flex = create_admin_members_flex(statuses, pending_registrations=pending_regs)
     line_bot_api.reply_message(
         event.reply_token,
         FlexSendMessage(alt_text=AdminMsg.MEMBERS_ALT_TEXT, contents=flex),
@@ -263,7 +289,7 @@ def _handle_admin_all_status(event, user_id):
 
 def _handle_admin_member_detail(event, user_id, params):
     """Admin clicks a member name to inspect details, next due amount, slip & delete"""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return
 
@@ -288,7 +314,7 @@ def _handle_admin_member_detail(event, user_id, params):
 
 def _handle_admin_slip_center(event, user_id):
     """Admin opens Slip Center Flex (Pending approvals + Member slip lookup)"""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return
 
@@ -308,7 +334,7 @@ def _send_admin_slip_response(event, nickname, tx_data):
         return
 
     base_url = os.environ.get("BASE_URL", "http://localhost:8000")
-    image_url = f"{base_url}/slip/{slip_id}"
+    image_url = build_slip_url(base_url, slip_id)
     line_bot_api.reply_message(
         event.reply_token,
         [
@@ -323,7 +349,7 @@ def _send_admin_slip_response(event, nickname, tx_data):
 
 def _handle_admin_view_latest_slip(event, user_id, params):
     """Admin views latest slip of a selected member"""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return
 
@@ -345,7 +371,7 @@ def _handle_admin_view_latest_slip(event, user_id, params):
 
 def _handle_admin_view_tx_slip(event, user_id, params):
     """Admin views slip image for a specific transaction ID"""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return
 
@@ -366,7 +392,7 @@ def _handle_admin_view_tx_slip(event, user_id, params):
 
 def _handle_admin_prompt_delete(event, user_id, params):
     """Admin taps Delete from Member Detail Flex card"""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return
 
@@ -390,7 +416,7 @@ def _handle_admin_prompt_delete(event, user_id, params):
 
 def _handle_admin_delete_menu(event, user_id):
     """Admin initiates delete flow via text prompt fallback"""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return
 
@@ -399,7 +425,7 @@ def _handle_admin_delete_menu(event, user_id):
 
 def _handle_admin_view_slip_prompt(event, user_id):
     """Admin initiates slip view flow via text prompt fallback"""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return
 
@@ -408,7 +434,7 @@ def _handle_admin_view_slip_prompt(event, user_id):
 
 def _handle_admin_help(event, user_id):
     """Admin views all available commands"""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return
 
@@ -417,7 +443,7 @@ def _handle_admin_help(event, user_id):
 
 def _validate_delete_confirmation(event, user_id, params, check_exp: bool = True) -> bool:
     """Validate admin role, expiration window (10m), and single-use confirmation token."""
-    if user_id != Config.ADMIN_USER_ID:
+    if not Config.is_admin(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
         return False
 
@@ -508,18 +534,124 @@ def _process_approve(event, tx_data, tx_id):
     line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.reply_approved(thai_date_str)))
 
 
+def _handle_admin_approve_regis(event, user_id, params):
+    """Admin approves a pending registration request and links Member Rich Menu."""
+    if not Config.is_admin(user_id):
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
+        return
+
+    target_uid = params.get("uid")
+    if not target_uid:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.MISSING_DATA))
+        return
+
+    target_user = get_user(target_uid)
+    if not target_user:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=CommonMsg.USER_NOT_FOUND))
+        return
+
+    if is_user_approved(target_user):
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=AdminMsg.regis_already_processed(AdminMsg.STATUS_APPROVED_WORD)),
+        )
+        return
+
+    if target_user.get("registration_status") == "rejected":
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=AdminMsg.regis_already_processed(AdminMsg.STATUS_REJECTED_WORD)),
+        )
+        return
+
+    if not approve_registration(target_uid):
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=AdminMsg.regis_already_processed(AdminMsg.STATUS_APPROVED_WORD)),
+        )
+        return
+
+    try:
+        from app.modules.rich_menu import link_member_menu
+        link_member_menu(target_uid)
+    except Exception as e:
+        print(f"Rich Menu link on registration approval error (non-critical): {e}")
+
+    nickname = target_user.get("nickname", CommonMsg.UNKNOWN_NICKNAME)
+    try:
+        line_bot_api.push_message(
+            target_uid,
+            TextSendMessage(text=OnboardingMsg.registration_approved_push(nickname)),
+        )
+    except Exception as e:
+        print(f"Push registration approve notify error (non-critical): {e}")
+
+    line_bot_api.reply_message(
+        event.reply_token,
+        TextSendMessage(text=AdminMsg.reply_regis_approved(nickname)),
+    )
+
+
+def _handle_admin_reject_regis(event, user_id, params):
+    """Admin rejects a pending registration request."""
+    if not Config.is_admin(user_id):
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
+        return
+
+    target_uid = params.get("uid")
+    if not target_uid:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.MISSING_DATA))
+        return
+
+    target_user = get_user(target_uid)
+    if not target_user:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=CommonMsg.USER_NOT_FOUND))
+        return
+
+    if is_user_approved(target_user):
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=AdminMsg.regis_already_processed(AdminMsg.STATUS_APPROVED_WORD)),
+        )
+        return
+
+    if target_user.get("registration_status") == "rejected" or not reject_registration(target_uid):
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=AdminMsg.regis_already_processed(AdminMsg.STATUS_REJECTED_WORD)),
+        )
+        return
+
+    nickname = target_user.get("nickname", CommonMsg.UNKNOWN_NICKNAME)
+    try:
+        line_bot_api.push_message(
+            target_uid,
+            TextSendMessage(text=OnboardingMsg.REGISTRATION_REJECTED_PUSH),
+        )
+    except Exception as e:
+        print(f"Push registration reject notify error (non-critical): {e}")
+
+    line_bot_api.reply_message(
+        event.reply_token,
+        TextSendMessage(text=AdminMsg.reply_regis_rejected(nickname)),
+    )
+
+
 def _relink_registered_menu_if_needed(event, user_id):
-    """If user is already registered or admin, refresh their Rich Menu and inform them."""
-    if user_id == Config.ADMIN_USER_ID or check_is_registered(user_id):
+    """If user is already registered or pending approval, refresh menu or inform them."""
+    if Config.is_admin(user_id) or check_is_registered(user_id):
         try:
             from app.modules.rich_menu import link_admin_menu, link_member_menu
-            if user_id == Config.ADMIN_USER_ID:
+            if Config.is_admin(user_id):
                 link_admin_menu()
             else:
                 link_member_menu(user_id)
         except Exception as e:
             print(f"Rich Menu re-link error (non-critical): {e}")
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.ALREADY_REGISTERED))
+        return True
+    if get_registration_status(user_id) == "pending":
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.REGIS_ALREADY_PENDING))
         return True
     return False
 

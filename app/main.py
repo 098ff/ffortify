@@ -2,7 +2,12 @@ from fastapi import FastAPI
 from app.routes import router
 from app.modules.scheduler import start_scheduler, shutdown_scheduler
 
-app = FastAPI(title="Spotify Bot API")
+app = FastAPI(
+    title="FFortify Bot API",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
 app.include_router(router)
 

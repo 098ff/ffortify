@@ -61,7 +61,7 @@ SLIP_TIMEOUT_HOURS=1
    - Under **Basic settings** → copy **Channel secret** → set as `CHANNEL_SECRET`.
    - Under **Messaging API**:
      - Scroll to **Channel access token (long-lived)** → click **Issue** → copy to `CHANNEL_ACCESS_TOKEN`.
-     - Copy **Bot basic ID** (starts with `@`, e.g., `@939zngls`) → set as `LINE_BOT_BASIC_ID`. Used for `https://line.me/R/oaMessage/<LINE_BOT_BASIC_ID>/...` DM deep links on group cards and prefill buttons.
+     - Copy **Bot basic ID** (starts with `@`, e.g., `@your_bot_id`) → set as `LINE_BOT_BASIC_ID` (optional; used for `https://line.me/R/oaMessage/<LINE_BOT_BASIC_ID>/...` DM deep links on group cards and prefill buttons).
    - **Important LINE Official Account Manager settings** (click the link inside the Messaging API tab):
      - Enable **Webhooks** (`Use webhook` = ON in LINE Developers Console).
      - Set **Allow bot to join group chats** (`Group and multi-person chats`) = **Enabled**, otherwise the bot cannot be invited to groups or read group messages.
@@ -73,9 +73,9 @@ SLIP_TIMEOUT_HOURS=1
    - The app automatically uses database `spotify_bot` and initializes indexes via `ensure_indexes()` on startup.
 
 3. **`BASE_URL`**
-   - Your public HTTPS base URL **without a trailing slash** (used to build `/slip/<file_id>` image URLs sent to Admin):
+   - Your public HTTPS base URL **without a trailing slash** (used to build HMAC-signed `/slip/<file_id>?token=...` image URLs sent to Admin and Members):
      - **Local testing:** Copy your `https://xxxx.ngrok-free.dev` URL from Ngrok (`BASE_URL=https://xxxx.ngrok-free.dev`).
-     - **Production (Render):** Your Render service URL (e.g., `BASE_URL=https://ffortify.onrender.com`).
+     - **Production (Render):** Your Render service URL (e.g., `BASE_URL=https://<your-app>.onrender.com`).
 
 4. **`PORT`**
    - Local default is `8000` (if omitted in `.env`, `Config.PORT` defaults to `8000`). On Render, `$PORT` is injected automatically when started with `--port $PORT`.
@@ -157,8 +157,8 @@ SLIP_TIMEOUT_HOURS=1
   0800000000
   example@gmail.com
   ```
-  - Validates full name (first + last name), unique case-insensitive nickname, 9–10 digit phone number, and valid email format.
-  - Note: Sending `#regis` again updates an existing user's profile and automatically links the Admin or Member Rich Menu based on `ADMIN_USER_ID`.
+  - Validates full name (first + last name), unique case-insensitive nickname, 9–10 digit phone number, and valid email format (1-on-1 DM only).
+  - **Admin Approval Required:** New `#regis` submissions enter `pending` status and notify the Admin (`ADMIN_USER_ID`) with an Approve/Reject Flex card before Member features and the Member Rich Menu are enabled. Existing approved users sending `#regis` update their profile without re-approval.
 
 ### 2. Registered Members (Member Rich Menu)
 - **`ดูรายการ` button:** Displays current due date, overdue status, and recent approved/pending transactions.
@@ -268,9 +268,10 @@ ffortify/
 │   ├── utils/
 │   │   ├── const.py             # Thai month mappings
 │   │   ├── date_time.py         # Thai timezone & billing cycle helpers
+│   │   ├── slip_token.py        # HMAC-SHA256 slip URL signing & verification
 │   │   └── validators.py        # Slip format & billing period validation
 │   ├── main.py                  # FastAPI entrypoint & startup/shutdown hooks
-│   └── routes.py                # Routes: GET/HEAD /, GET /slip/{file_id}, POST /callback
+│   └── routes.py                # Routes: GET/HEAD /, signed GET /slip/{file_id}, POST /callback
 ├── assets/
 │   ├── default_rich_menu.png    # 2500×843 (2 zones)
 │   ├── member_rich_menu.png     # 2500×843 (3 zones)
@@ -289,7 +290,7 @@ ffortify/
 
 ## 📊 Database Schema & Indexes (MongoDB `spotify_bot`)
 
-### `users` (Indexes: `user_id`, `is_registered`)
+### `users` (Indexes: `user_id`, `is_registered`, `registration_status`)
 | Field | Type | Description |
 |-------|------|-------------|
 | `user_id` | string | LINE User ID |
@@ -298,8 +299,10 @@ ffortify/
 | `nickname` | string | Nickname (unique, case-insensitive) |
 | `tel_number` | string | Phone number (9–10 digits) |
 | `email` | string | Email address |
-| `is_registered` | boolean | Registration status |
-| `registered_at` | datetime | Registration timestamp |
+| `is_registered` | boolean | Registration status (`True` once approved) |
+| `registration_status` | string | `pending` / `approved` / `rejected` (legacy records without this field default to approved when `is_registered=True`) |
+| `registration_requested_at` | datetime | Pending application timestamp |
+| `registered_at` | datetime | Registration / approval timestamp |
 | `next_due_date` | datetime | Next billing due date (`13 HH:MM:SS` -> `23:59:59`) |
 | `last_transaction_id` | string | Latest completed transaction ID |
 | `temp_slip_id` | string | Temporary uploaded slip ID (auto-cleared after submit or timeout) |
@@ -323,7 +326,7 @@ ffortify/
 |-------|------|-------------|
 | `_id` | ObjectId | Auto-generated slip ID |
 | `filename` | string | Original filename |
-| `data` | Binary | JPEG image bytes served via `GET /slip/{file_id}` |
+| `data` | Binary | JPEG image bytes served via signed `GET /slip/{file_id}?token=...` |
 
 ### `rich_menus` (Index: `role`)
 | Field | Type | Description |

@@ -468,13 +468,149 @@ def create_admin_flex(name, amount, months, bill_month, tx_id):
     }
 
 
-def create_admin_members_flex(member_statuses: list) -> dict:
+def create_admin_regis_approval_flex(user_info: dict) -> dict:
+    """White-purple Flex card notifying Admin to approve/reject a new registration request."""
+    uid = user_info.get("user_id", "")
+    nickname = user_info.get("nickname") or CommonMsg.UNKNOWN_NICKNAME
+    full_name = f"{user_info.get('first_name', '')} {user_info.get('last_name', '')}".strip() or nickname
+    tel = user_info.get("tel_number") or "-"
+    email = user_info.get("email") or "-"
+
+    return {
+        "type": "bubble",
+        "styles": {"body": {"backgroundColor": WHITE}, "footer": {"backgroundColor": WHITE, "separator": True}},
+        "body": {
+            "type": "box",
+            "layout": "vertical",
+            "spacing": "md",
+            "contents": [
+                _header_badge(AdminMsg.REGIS_REQUEST_BADGE),
+                {"type": "text", "text": f"{full_name} ({nickname})", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
+                {
+                    "type": "box",
+                    "layout": "vertical",
+                    "backgroundColor": SOFT_BG,
+                    "cornerRadius": "lg",
+                    "paddingAll": "12px",
+                    "spacing": "xs",
+                    "contents": [
+                        _kv_row(AdminMsg.REGIS_LBL_FULLNAME, full_name),
+                        _kv_row(AdminMsg.REGIS_LBL_NICKNAME, nickname, PURPLE_DARK, bold=True),
+                        _kv_row(AdminMsg.REGIS_LBL_PHONE, tel),
+                        _kv_row(AdminMsg.REGIS_LBL_EMAIL, email),
+                    ],
+                },
+            ],
+        },
+        "footer": {
+            "type": "box",
+            "layout": "horizontal",
+            "spacing": "sm",
+            "contents": [
+                {
+                    "type": "button",
+                    "style": "primary",
+                    "color": PURPLE_PRIMARY,
+                    "action": {"type": "postback", "label": AdminMsg.BTN_APPROVE_REGIS, "data": f"action=approve_regis&uid={uid}"},
+                },
+                {
+                    "type": "button",
+                    "style": "secondary",
+                    "action": {"type": "postback", "label": AdminMsg.BTN_REJECT_REGIS, "data": f"action=reject_regis&uid={uid}"},
+                },
+            ],
+        },
+    }
+
+
+def _build_pending_regis_bubble(pending_registrations: list) -> dict:
+    """Compact White-purple bubble listing pending registration requests with approve/reject buttons."""
+    items = []
+    for req in (pending_registrations or [])[:5]:
+        uid = req.get("user_id", "")
+        nick = req.get("nickname") or CommonMsg.UNKNOWN_NICKNAME
+        full_name = f"{req.get('first_name', '')} {req.get('last_name', '')}".strip() or nick
+        tel = req.get("tel_number") or "-"
+        email = req.get("email") or "-"
+        items.append({
+            "type": "box",
+            "layout": "vertical",
+            "backgroundColor": SOFT_BG,
+            "cornerRadius": "lg",
+            "paddingAll": "10px",
+            "spacing": "sm",
+            "contents": [
+                {"type": "text", "text": f"{full_name} ({nick})", "size": "sm", "weight": "bold", "color": TEXT_MAIN, "wrap": True},
+                {"type": "text", "text": f"📞 {tel}\n📧 {email}", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                {
+                    "type": "box",
+                    "layout": "horizontal",
+                    "spacing": "sm",
+                    "contents": [
+                        {
+                            "type": "button",
+                            "style": "primary",
+                            "color": PURPLE_PRIMARY,
+                            "height": "sm",
+                            "action": {"type": "postback", "label": AdminMsg.BTN_APPROVE_REGIS, "data": f"action=approve_regis&uid={uid}"},
+                        },
+                        {
+                            "type": "button",
+                            "style": "secondary",
+                            "height": "sm",
+                            "action": {"type": "postback", "label": AdminMsg.BTN_REJECT_REGIS, "data": f"action=reject_regis&uid={uid}"},
+                        },
+                    ],
+                },
+            ],
+        })
+
+    return {
+        "type": "bubble",
+        "styles": {"body": {"backgroundColor": WHITE}, "footer": {"backgroundColor": WHITE, "separator": True}},
+        "body": {
+            "type": "box",
+            "layout": "vertical",
+            "spacing": "md",
+            "contents": [
+                _header_badge(AdminMsg.REGIS_PENDING_SECTION_BADGE),
+                {
+                    "type": "box",
+                    "layout": "vertical",
+                    "backgroundColor": AMBER_SOFT_BG,
+                    "cornerRadius": "md",
+                    "paddingAll": "10px",
+                    "contents": [
+                        {"type": "text", "text": AdminMsg.pending_regis_count(len(pending_registrations)), "size": "sm", "weight": "bold", "color": AMBER},
+                    ],
+                },
+                {"type": "box", "layout": "vertical", "spacing": "sm", "contents": items},
+            ],
+        },
+        "footer": {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+                {
+                    "type": "button",
+                    "style": "secondary",
+                    "height": "sm",
+                    "action": {"type": "postback", "label": AdminMsg.BTN_VIEW_ALL_SLIPS, "data": "action=admin_slip_center"},
+                }
+            ],
+        },
+    }
+
+
+def create_admin_members_flex(member_statuses: list, pending_registrations: list = None) -> dict:
     """
     White-purple Admin member directory.
     Each member row is tappable (postback action=admin_member_detail&uid=...).
     Splits into Carousel pages (7 members per bubble) if there are many members.
+    Prepends pending registration approvals when present.
     """
-    if not member_statuses:
+    pending_list = pending_registrations or []
+    if not member_statuses and not pending_list:
         return {
             "type": "bubble",
             "styles": {"body": {"backgroundColor": WHITE}},
@@ -502,9 +638,13 @@ def create_admin_members_flex(member_statuses: list) -> dict:
 
     sorted_members = sorted(member_statuses, key=_sort_key)
     chunk_size = 7
-    chunks = [sorted_members[i:i + chunk_size] for i in range(0, len(sorted_members), chunk_size)][:12]
+    max_member_bubbles = 11 if pending_list else 12
+    chunks = [sorted_members[i:i + chunk_size] for i in range(0, len(sorted_members), chunk_size)][:max_member_bubbles]
 
     bubbles = []
+    if pending_list:
+        bubbles.append(_build_pending_regis_bubble(pending_list))
+
     for page_idx, chunk in enumerate(chunks, 1):
         rows = []
         for m in chunk:

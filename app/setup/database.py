@@ -18,10 +18,17 @@ users_col = db["users"]
 transactions_col = db["transactions"]
 slips_col = db["slips"]
 
+APPROVED_USER_FILTER = {
+    "is_registered": True,
+    "registration_status": {"$nin": ["pending", "rejected"]},
+}
+
+
 def ensure_indexes():
     """Create MongoDB indexes so lookups and status dashboards stay fast."""
     users_col.create_index("user_id")
     users_col.create_index("is_registered")
+    users_col.create_index("registration_status")
     transactions_col.create_index([("uid", 1), ("is_deleted", 1), ("created_at", -1)])
     transactions_col.create_index([("status", 1), ("is_deleted", 1), ("created_at", -1)])
     db["rich_menus"].create_index("role")
@@ -31,21 +38,65 @@ def ensure_indexes():
 # User Functions
 # -------------------------------
 
+def is_user_approved(user) -> bool:
+    """
+    Return True if user is approved (including legacy records with is_registered=True
+    and no registration_status field).
+    """
+    return (
+        user is not None
+        and user.get("is_registered") is True
+        and user.get("registration_status") not in ("pending", "rejected")
+    )
+
+
+def get_registration_status(user_id) -> str:
+    """Return 'approved', 'pending', 'rejected', or 'unregistered'."""
+    user = users_col.find_one({"user_id": user_id})
+    if not user:
+        return "unregistered"
+    if is_user_approved(user):
+        return "approved"
+    reg_status = user.get("registration_status")
+    if reg_status in ("pending", "rejected"):
+        return reg_status
+    return "unregistered"
+
+
 def check_nickname_available(nickname, user_id):
     """
     เช็คว่าชื่อเล่นว่างไหม (Case Insensitive)
     True = ว่าง / เป็นชื่อเดิมตัวเอง
-    False = มีคนอื่นใช้แล้ว
+    False = มีคนอื่นใช้แล้ว (ไม่รวมคำขอที่ถูกปฏิเสธ)
     """
     existing_user = users_col.find_one({
         "nickname": {"$regex": f"^{re.escape(nickname)}$", "$options": "i"},
-        "user_id": {"$ne": user_id}
+        "user_id": {"$ne": user_id},
+        "registration_status": {"$ne": "rejected"},
     })
     return existing_user is None
 
 
+def request_registration(user_id, firstname, lastname, nickname, tel, email):
+    """บันทึกคำขอลงทะเบียนในสถานะรออนุมัติจากแอดมิน"""
+    users_col.update_one(
+        {"user_id": user_id},
+        {"$set": {
+            "first_name": firstname,
+            "last_name": lastname,
+            "nickname": nickname,
+            "tel_number": tel,
+            "email": email,
+            "is_registered": False,
+            "registration_status": "pending",
+            "registration_requested_at": datetime.now(),
+        }},
+        upsert=True,
+    )
+
+
 def register_user(user_id, firstname, lastname, nickname, tel, email):
-    """ลงทะเบียนผู้ใช้"""
+    """ลงทะเบียน/อัปเดตข้อมูลผู้ใช้ที่อนุมัติแล้ว"""
     users_col.update_one(
         {"user_id": user_id},
         {"$set": {
@@ -55,16 +106,53 @@ def register_user(user_id, firstname, lastname, nickname, tel, email):
             "tel_number": tel,
             "email": email,
             "is_registered": True,
-            "registered_at": datetime.now()
+            "registration_status": "approved",
+            "registered_at": datetime.now(),
         }},
-        upsert=True
+        upsert=True,
     )
 
 
+def approve_registration(user_id) -> bool:
+    """Atomically approve a pending registration request. Returns True if claimed."""
+    now = datetime.now()
+    result = users_col.update_one(
+        {"user_id": user_id, "registration_status": "pending"},
+        {"$set": {
+            "is_registered": True,
+            "registration_status": "approved",
+            "registered_at": now,
+            "approved_at": now,
+        }},
+    )
+    return result.modified_count > 0
+
+
+def reject_registration(user_id) -> bool:
+    """Atomically reject a pending registration request. Returns True if claimed."""
+    result = users_col.update_one(
+        {"user_id": user_id, "registration_status": "pending"},
+        {"$set": {
+            "is_registered": False,
+            "registration_status": "rejected",
+            "rejected_at": datetime.now(),
+        }},
+    )
+    return result.modified_count > 0
+
+
+def get_pending_registrations():
+    """ดึงคำขอลงทะเบียนที่รอแอดมินอนุมัติทั้งหมด"""
+    return list(users_col.find(
+        {"registration_status": "pending"},
+        sort=[("registration_requested_at", 1)],
+    ))
+
+
 def check_is_registered(user_id):
-    """เช็คว่าผู้ใช้ลงทะเบียนแล้วหรือยัง"""
+    """เช็คว่าผู้ใช้ลงทะเบียนและได้รับการอนุมัติแล้วหรือยัง"""
     user = users_col.find_one({"user_id": user_id})
-    return user is not None and user.get("is_registered") is True
+    return is_user_approved(user)
 
 
 def get_user(user_id):
@@ -163,8 +251,8 @@ def has_pending_transaction(user_id):
 
 
 def get_all_registered_users():
-    """ดึง User ที่ลงทะเบียนแล้วทั้งหมด"""
-    return list(users_col.find({"is_registered": True}))
+    """ดึง User ที่ลงทะเบียนและได้รับการอนุมัติแล้วทั้งหมด"""
+    return list(users_col.find(APPROVED_USER_FILTER))
 
 
 def get_all_member_statuses():
@@ -172,7 +260,7 @@ def get_all_member_statuses():
     ดึงสถานะสมาชิกทุกคน พร้อมข้อมูลการจ่ายล่าสุด (2 queries รวม แทน N+1)
     Returns: list of dicts with user info + latest transaction info
     """
-    members = list(users_col.find({"is_registered": True}))
+    members = list(users_col.find(APPROVED_USER_FILTER))
     all_txs = list(transactions_col.find(
         {"is_deleted": {"$ne": True}},
         sort=[("created_at", -1)]
@@ -263,7 +351,7 @@ def get_slips_archive(nickname=None, status=None):
     txs = list(transactions_col.find(query, sort=[("created_at", -1)]))
     users_by_id = {
         u.get("user_id"): u
-        for u in users_col.find({"is_registered": True})
+        for u in users_col.find(APPROVED_USER_FILTER)
     }
 
     items = []
@@ -340,7 +428,7 @@ def get_transaction_slip_by_details(nickname, month, year):
     # หา user จาก nickname
     user = users_col.find_one({
         "nickname": {"$regex": f"^{re.escape(nickname)}$", "$options": "i"},
-        "is_registered": True
+        **APPROVED_USER_FILTER,
     })
     if not user:
         return None, "not_found_user"
