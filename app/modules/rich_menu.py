@@ -373,7 +373,7 @@ def force_recreate_all():
 
 
 # Bump this version when Rich Menu layout/areas/images change.
-RICH_MENU_VERSION = "18-flex"
+RICH_MENU_VERSION = "19-white-purple"
 
 
 def initialize_rich_menus():
