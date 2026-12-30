@@ -1,7 +1,8 @@
 import re
-from datetime import datetime
-from app.utils.const import MONTH_MAP, THAI_MONTHS
+from app.messages import ValidationMsg
+from app.utils.const import MONTH_MAP
 from app.utils.date_time import parse_month_year
+
 
 def validate_billing_period(billing_str, expected_months):
     """เช็คว่าจำนวนเดือนในข้อความ ตรงกับตัวเลขที่แจ้งไหม"""
@@ -17,15 +18,17 @@ def validate_billing_period(billing_str, expected_months):
                 diff_months = ((end_y * 12) + end_m) - ((start_y * 12) + start_m) + 1
                 
                 if diff_months != expected_months:
-                    raise ValueError(f"⚠️ จำนวนเดือนไม่ตรงกัน!\n\nแจ้งจ่าย **{expected_months} เดือน**\nแต่นับช่วงเวลาได้ **{diff_months} เดือน**")
+                    raise ValueError(ValidationMsg.slip_billing_month_mismatch(expected_months, diff_months))
                 return
 
     found_count = 0
     for m in MONTH_MAP.keys():
-        if m in billing_str: found_count += 1
+        if m in billing_str:
+            found_count += 1
     
     if expected_months > 1 and found_count == 1:
-         raise ValueError(f"⚠️ ข้อมูลไม่ชัดเจน!\n\nแจ้งจ่าย **{expected_months} เดือน** แต่ระบุมาแค่เดือนเดียว\n\n(ถ้าระบุเป็นช่วง ให้ใช้ขีดคั่น เช่น 'ม.ค. 68 - มี.ค. 68')")
+        raise ValueError(ValidationMsg.slip_billing_unclear(expected_months))
+
 
 def validate_slip_format(msg):
     """ตรวจสอบ Format ข้อความ #โอน (แบบแยกบรรทัด)"""
@@ -38,20 +41,24 @@ def validate_slip_format(msg):
     # 3: จำนวนเดือน
     # 4: ช่วงเดือน
     
-    if len(lines) < 5: 
-        raise ValueError("❌ ข้อมูลไม่ครบถ้วน! กรุณาพิมพ์แยกบรรทัดตามตัวอย่าง")
+    if len(lines) < 5:
+        raise ValueError(ValidationMsg.SLIP_MISSING_DATA)
 
     nickname = lines[1]
     
-    try: 
+    try:
         amount = float(lines[2])
-    except: 
-        raise ValueError("❌ 'จำนวนเงิน' ต้องเป็นตัวเลข")
+    except ValueError:
+        raise ValueError(ValidationMsg.SLIP_INVALID_AMOUNT)
+    if amount <= 0:
+        raise ValueError(ValidationMsg.SLIP_NON_POSITIVE_AMOUNT)
         
-    try: 
+    try:
         months_count = int(lines[3])
-    except: 
-        raise ValueError("❌ 'จำนวนเดือน' ต้องเป็นตัวเลขจำนวนเต็ม")
+    except ValueError:
+        raise ValueError(ValidationMsg.SLIP_INVALID_MONTHS)
+    if months_count <= 0:
+        raise ValueError(ValidationMsg.SLIP_NON_POSITIVE_MONTHS)
 
     billing_str = lines[4]
     

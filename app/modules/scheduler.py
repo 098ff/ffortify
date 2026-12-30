@@ -1,44 +1,68 @@
 from apscheduler.schedulers.background import BackgroundScheduler
-from linebot.models import TextSendMessage
+from linebot.models import FlexSendMessage, TextSendMessage
+from app.messages import CommonMsg, SchedulerMsg
 from app.modules.line_api import line_bot_api
-from app.setup.database import get_all_users, cleanup_expired_slips
+from app.setup.database import get_all_registered_users, cleanup_expired_slips
 from app.setup.config import Config
+from app.ui.flex_messages import create_group_overdue_flex, create_group_reminder_flex
 from app.utils.date_time import get_thai_time
 
 scheduler = BackgroundScheduler(timezone="Asia/Bangkok")
 
 
-def monthly_reminder():
+def monthly_reminder() -> bool:
     if not Config.GROUP_ID_TO_ALERT:
-        return
+        return False
 
     try:
-        line_bot_api.push_message(
-            Config.GROUP_ID_TO_ALERT,
-            TextSendMessage(text="📢 แจ้งเตือน: วันที่ 13 แล้ว พี่ ๆ อย่าลืมจ่ายค่า Spotify น้า")
-        )
+        if Config.LINE_BOT_BASIC_ID:
+            msg = FlexSendMessage(
+                alt_text=SchedulerMsg.REMINDER_ALT_TEXT,
+                contents=create_group_reminder_flex(),
+            )
+        else:
+            msg = TextSendMessage(text=SchedulerMsg.MONTHLY_REMINDER)
+
+        line_bot_api.push_message(Config.GROUP_ID_TO_ALERT, msg)
         print("Reminder sent.")
+        return True
     except Exception as e:
         print(f"Reminder Error: {e}")
+        return False
 
 
-def month_end_check():
+def send_group_overdue_alert(unpaid_users: list) -> bool:
+    if not Config.GROUP_ID_TO_ALERT or not unpaid_users:
+        return False
+
+    try:
+        if Config.LINE_BOT_BASIC_ID:
+            msg = FlexSendMessage(
+                alt_text=SchedulerMsg.OVERDUE_ALT_TEXT,
+                contents=create_group_overdue_flex(unpaid_users),
+            )
+        else:
+            msg = TextSendMessage(text=SchedulerMsg.month_end_overdue(unpaid_users))
+
+        line_bot_api.push_message(Config.GROUP_ID_TO_ALERT, msg)
+        return True
+    except Exception as e:
+        print(f"Month-end Check Error: {e}")
+        return False
+
+
+def month_end_check() -> bool:
     if not Config.GROUP_ID_TO_ALERT:
-        return
+        return False
 
     now = get_thai_time().replace(tzinfo=None)
     unpaid_users = []
 
-    for user in get_all_users():
+    for user in get_all_registered_users():
         if user.get("next_due_date") and user["next_due_date"] <= now:
-            unpaid_users.append(user.get("nickname", "Unknown"))
+            unpaid_users.append(user.get("nickname", CommonMsg.UNKNOWN_NICKNAME))
 
-    if unpaid_users:
-        msg = "⚠️ สิ้นเดือนแล้ว! มียอดค้างชำระจาก:\n" + "\n".join(unpaid_users)
-        line_bot_api.push_message(
-            Config.GROUP_ID_TO_ALERT,
-            TextSendMessage(text=msg)
-        )
+    return send_group_overdue_alert(unpaid_users)
 
 
 def start_scheduler():
