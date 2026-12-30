@@ -6,6 +6,7 @@ Rich Menu Module
 """
 import os
 import requests
+from app.messages import RichMenuMsg
 from app.setup.config import Config
 from app.setup.database import db
 
@@ -42,25 +43,25 @@ LINE_API_BASE = "https://api.line.me/v2/bot"
 DEFAULT_RICH_MENU = {
     "size": {"width": 2500, "height": 843},
     "selected": True,
-    "name": "Default Menu",
-    "chatBarText": "📝 เมนูเริ่มต้น",
+    "name": RichMenuMsg.DEFAULT_NAME,
+    "chatBarText": RichMenuMsg.DEFAULT_CHAT_BAR,
     "areas": [
         {
             "bounds": {"x": 0, "y": 0, "width": 1250, "height": 843},
             "action": {
                 "type": "postback",
-                "label": "ลงทะเบียน",
+                "label": RichMenuMsg.DEFAULT_LBL_REGISTER,
                 "data": "action=start_registration",
-                "displayText": "📝 ลงทะเบียนสมาชิก"
+                "displayText": RichMenuMsg.DEFAULT_DISPLAY_REGISTER
             }
         },
         {
             "bounds": {"x": 1250, "y": 0, "width": 1250, "height": 843},
             "action": {
                 "type": "postback",
-                "label": "คำสั่ง",
+                "label": RichMenuMsg.DEFAULT_LBL_HELP,
                 "data": "action=default_help",
-                "displayText": "❓ วิธีใช้งาน"
+                "displayText": RichMenuMsg.DEFAULT_DISPLAY_HELP
             }
         }
     ]
@@ -74,34 +75,34 @@ DEFAULT_RICH_MENU = {
 MEMBER_RICH_MENU = {
     "size": {"width": 2500, "height": 843},
     "selected": True,
-    "name": "Member Menu",
-    "chatBarText": "📋 เมนูสมาชิก",
+    "name": RichMenuMsg.MEMBER_NAME,
+    "chatBarText": RichMenuMsg.MEMBER_CHAT_BAR,
     "areas": [
         {
             "bounds": {"x": 0, "y": 0, "width": 833, "height": 843},
             "action": {
                 "type": "postback",
-                "label": "ดูรายการ",
+                "label": RichMenuMsg.MEMBER_LBL_LIST,
                 "data": "action=my_transactions",
-                "displayText": "📋 ดูรายการของฉัน"
+                "displayText": RichMenuMsg.MEMBER_DISPLAY_LIST
             }
         },
         {
             "bounds": {"x": 833, "y": 0, "width": 834, "height": 843},
             "action": {
                 "type": "postback",
-                "label": "ส่งสลิป",
+                "label": RichMenuMsg.MEMBER_LBL_PAY,
                 "data": "action=start_payment",
-                "displayText": "💸 ส่งสลิปชำระเงิน"
+                "displayText": RichMenuMsg.MEMBER_DISPLAY_PAY
             }
         },
         {
             "bounds": {"x": 1667, "y": 0, "width": 833, "height": 843},
             "action": {
                 "type": "postback",
-                "label": "คำสั่ง",
+                "label": RichMenuMsg.MEMBER_LBL_HELP,
                 "data": "action=member_help",
-                "displayText": "❓ คู่มือใช้งาน"
+                "displayText": RichMenuMsg.MEMBER_DISPLAY_HELP
             }
         }
     ]
@@ -115,25 +116,25 @@ MEMBER_RICH_MENU = {
 ADMIN_RICH_MENU = {
     "size": {"width": 2500, "height": 843},
     "selected": True,
-    "name": "Admin Menu",
-    "chatBarText": "🔧 เมนูแอดมิน",
+    "name": RichMenuMsg.ADMIN_NAME,
+    "chatBarText": RichMenuMsg.ADMIN_CHAT_BAR,
     "areas": [
         {
             "bounds": {"x": 0, "y": 0, "width": 1250, "height": 843},
             "action": {
                 "type": "postback",
-                "label": "สมาชิก",
+                "label": RichMenuMsg.ADMIN_LBL_MEMBERS,
                 "data": "action=admin_all_status",
-                "displayText": "👥 จัดการสมาชิก"
+                "displayText": RichMenuMsg.ADMIN_DISPLAY_MEMBERS
             }
         },
         {
             "bounds": {"x": 1250, "y": 0, "width": 1250, "height": 843},
             "action": {
                 "type": "postback",
-                "label": "ดูสลิป",
+                "label": RichMenuMsg.ADMIN_LBL_SLIPS,
                 "data": "action=admin_slip_center",
-                "displayText": "🧾 ดูสลิปทั้งหมด"
+                "displayText": RichMenuMsg.ADMIN_DISPLAY_SLIPS
             }
         }
     ]
