@@ -10,12 +10,15 @@ os.environ.setdefault("MONGO_URI", "mongodb://localhost:27017/test_db")
 os.environ.setdefault("ADMIN_USER_ID", "U_ADMIN")
 os.environ.setdefault("GROUP_ID_TO_ALERT", "G_ALERT")
 
+from fastapi.testclient import TestClient
 from linebot.models import FlexSendMessage, ImageSendMessage
+from app.main import app
 from app.modules.handlers import follows, messages, postbacks
 from app.modules import line_api, payment_service, rich_menu, scheduler
 from app.modules.request_guard import RequestGuard, request_guard
 from app.setup import database
 from app.ui import flex_messages
+from app.utils.slip_token import build_slip_url, verify_slip_token
 from app.messages import AdminMsg, MemberMsg, OnboardingMsg, SchedulerMsg, ValidationMsg
 
 
@@ -70,25 +73,77 @@ class TestFollowAndRegistrationFlows(_ResetGuardMixin, unittest.TestCase):
         mock_link_admin.assert_called_once()
 
     @patch("app.modules.rich_menu.link_member_menu")
-    @patch("app.modules.handlers.messages.register_user")
+    @patch("app.modules.handlers.messages.request_registration")
+    @patch("app.modules.handlers.messages.get_registration_status", return_value="unregistered")
     @patch("app.modules.handlers.messages.check_nickname_available", return_value=True)
     @patch("app.modules.handlers.messages.line_bot_api")
-    def test_registration_success_links_member_menu(
-        self, mock_api, mock_nick_ok, mock_reg_user, mock_link_member
+    def test_new_registration_enters_pending_and_notifies_admin(
+        self, mock_api, mock_nick_ok, mock_reg_status, mock_req_regis, mock_link_member
     ):
         event = _make_text_event(
             "U_MEMBER_1",
             "#regis\nสมชาย ใจดี\nชาย\n0800000000\nexample@gmail.com",
         )
         messages.handle_text_message(event)
-        mock_reg_user.assert_called_once_with(
+        mock_req_regis.assert_called_once_with(
             "U_MEMBER_1", "สมชาย", "ใจดี", "ชาย", "0800000000", "example@gmail.com"
         )
-        mock_link_member.assert_called_once_with("U_MEMBER_1")
-        self.assertIn("ลงทะเบียนสำเร็จ", mock_api.reply_message.call_args[0][1].text)
+        mock_link_member.assert_not_called()
+        mock_api.push_message.assert_called_once()
+        self.assertEqual(mock_api.push_message.call_args[0][0], "U_ADMIN")
+        self.assertIsInstance(mock_api.push_message.call_args[0][1], FlexSendMessage)
+        self.assertIn("รอแอดมินตรวจสอบ", mock_api.reply_message.call_args[0][1].text)
 
+    @patch("app.modules.handlers.messages.request_registration")
+    @patch("app.modules.handlers.messages.get_registration_status", return_value="pending")
     @patch("app.modules.handlers.messages.line_bot_api")
-    def test_registration_rejects_invalid_phone_and_email(self, mock_api):
+    def test_pending_user_resending_regis_gets_pending_notice(
+        self, mock_api, mock_reg_status, mock_req_regis
+    ):
+        event = _make_text_event(
+            "U_PENDING_1",
+            "#regis\nสมชาย ใจดี\nชาย\n0800000000\nexample@gmail.com",
+        )
+        messages.handle_text_message(event)
+        mock_req_regis.assert_not_called()
+        mock_api.push_message.assert_not_called()
+        self.assertEqual(
+            mock_api.reply_message.call_args[0][1].text,
+            OnboardingMsg.REGIS_ALREADY_PENDING,
+        )
+
+    @patch("app.modules.handlers.messages.request_registration")
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_regis_ignored_in_group_chat(self, mock_api, mock_req_regis):
+        event = _make_text_event(
+            "U_1",
+            "#regis\nสมชาย ใจดี\nชาย\n0800000000\nexample@gmail.com",
+            source_type="group",
+        )
+        messages.handle_text_message(event)
+        mock_req_regis.assert_not_called()
+        mock_api.reply_message.assert_not_called()
+
+    @patch("app.modules.rich_menu.link_member_menu")
+    @patch("app.modules.handlers.messages.register_user")
+    @patch("app.modules.handlers.messages.check_nickname_available", return_value=True)
+    @patch("app.modules.handlers.messages.get_registration_status", return_value="approved")
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_existing_approved_member_can_update_profile(
+        self, mock_api, mock_reg_status, mock_nick_ok, mock_reg_user, mock_link_member
+    ):
+        event = _make_text_event(
+            "U_LEGACY_1",
+            "#regis\nสมชาย ใจดี\nชาย\n0800000000\nexample@gmail.com",
+        )
+        messages.handle_text_message(event)
+        mock_reg_user.assert_called_once()
+        mock_link_member.assert_called_once_with("U_LEGACY_1")
+        self.assertIn("อัปเดตข้อมูลสมาชิก", mock_api.reply_message.call_args[0][1].text)
+
+    @patch("app.modules.handlers.messages.get_registration_status", return_value="unregistered")
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_registration_rejects_invalid_phone_and_email(self, mock_api, mock_reg_status):
         bad_phone_event = _make_text_event(
             "U_1", "#regis\nสมชาย ใจดี\nชาย\nnot_a_phone\na@b.com"
         )
@@ -111,14 +166,28 @@ class TestFollowAndRegistrationFlows(_ResetGuardMixin, unittest.TestCase):
 
 
 class TestUnregisteredAndPostbackFlows(_ResetGuardMixin, unittest.TestCase):
+    @patch("app.modules.handlers.postbacks.get_registration_status", return_value="unregistered")
     @patch("app.modules.handlers.postbacks.check_is_registered", return_value=False)
     @patch("app.modules.handlers.postbacks.line_bot_api")
-    def test_unregistered_taps_start_registration(self, mock_api, mock_reg):
+    def test_unregistered_taps_start_registration(self, mock_api, mock_reg, mock_reg_status):
         event = _make_postback_event("U_NEW", "action=start_registration")
         postbacks.handle_postback(event)
         reply_msg = mock_api.reply_message.call_args[0][1]
         self.assertIsInstance(reply_msg, FlexSendMessage)
         self.assertEqual(reply_msg.contents.styles.body.background_color, "#FFFFFF")
+
+    @patch("app.modules.handlers.postbacks.get_registration_status", return_value="pending")
+    @patch("app.modules.handlers.postbacks.check_is_registered", return_value=False)
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_pending_user_tapping_default_menu_gets_pending_notice(
+        self, mock_api, mock_reg, mock_reg_status
+    ):
+        event = _make_postback_event("U_PEND", "action=start_registration")
+        postbacks.handle_postback(event)
+        self.assertEqual(
+            mock_api.reply_message.call_args[0][1].text,
+            OnboardingMsg.REGIS_ALREADY_PENDING,
+        )
 
     @patch("app.modules.rich_menu.link_member_menu")
     @patch("app.modules.handlers.postbacks.check_is_registered", return_value=True)
@@ -222,22 +291,22 @@ class TestSchedulerFlows(unittest.TestCase):
         mock_api.push_message.assert_called_once()
         self.assertEqual(mock_api.push_message.call_args[0][1].text, SchedulerMsg.MONTHLY_REMINDER)
 
-    @patch("app.modules.scheduler.Config.LINE_BOT_BASIC_ID", "[REDACTED_BOT_ID]")
+    @patch("app.modules.scheduler.Config.LINE_BOT_BASIC_ID", "@test_bot")
     @patch("app.modules.scheduler.line_bot_api")
     def test_monthly_reminder_sends_flex_with_dm_button_when_basic_id_set(self, mock_api):
         scheduler.monthly_reminder()
         msg = mock_api.push_message.call_args[0][1]
         self.assertIsInstance(msg, FlexSendMessage)
-        self.assertEqual(msg.contents.footer.contents[0].action.uri, "https://line.me/R/ti/p/[REDACTED_BOT_ID]")
+        self.assertEqual(msg.contents.footer.contents[0].action.uri, "https://line.me/R/ti/p/@test_bot")
 
     @patch("app.modules.scheduler.get_all_registered_users", return_value=[{"nickname": "ชาย", "next_due_date": datetime(2020, 1, 13)}])
-    @patch("app.modules.scheduler.Config.LINE_BOT_BASIC_ID", "[REDACTED_BOT_ID]")
+    @patch("app.modules.scheduler.Config.LINE_BOT_BASIC_ID", "@test_bot")
     @patch("app.modules.scheduler.line_bot_api")
     def test_month_end_check_sends_overdue_flex_with_dm_button(self, mock_api, mock_users):
         scheduler.month_end_check()
         msg = mock_api.push_message.call_args[0][1]
         self.assertIsInstance(msg, FlexSendMessage)
-        self.assertEqual(msg.contents.footer.contents[0].action.uri, "https://line.me/R/ti/p/[REDACTED_BOT_ID]")
+        self.assertEqual(msg.contents.footer.contents[0].action.uri, "https://line.me/R/ti/p/@test_bot")
 
 
 class TestFlexAndAdminTwoButtonFlows(_ResetGuardMixin, unittest.TestCase):
@@ -378,9 +447,12 @@ class TestPerfLoadingAndRequestGuard(_ResetGuardMixin, unittest.TestCase):
                 results.append(inner_other_user)
         self.assertEqual(results, [True, False, True])
 
+    @patch("app.modules.handlers.postbacks.get_pending_registrations", return_value=[])
     @patch("app.modules.handlers.postbacks.get_all_member_statuses", return_value=[])
     @patch("app.modules.handlers.postbacks.line_bot_api")
-    def test_postback_spam_only_executes_once_and_calls_loading(self, mock_api, mock_statuses):
+    def test_postback_spam_only_executes_once_and_calls_loading(
+        self, mock_api, mock_statuses, mock_pending_regs
+    ):
         called_loading = []
         with patch.object(postbacks, "start_chat_loading", side_effect=lambda uid: called_loading.append(uid)):
             event = _make_postback_event("U_ADMIN", "action=admin_all_status")
@@ -556,6 +628,122 @@ class TestPerfLoadingAndRequestGuard(_ResetGuardMixin, unittest.TestCase):
         mock_check.assert_called_once()
         mock_sample.assert_not_called()
         self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.TEST28_SENT_REAL)
+
+
+class TestSecurityAndRegistrationApproval(_ResetGuardMixin, unittest.TestCase):
+    def test_legacy_registered_user_without_status_field_is_approved(self):
+        legacy_doc = {"user_id": "U_LEGACY", "is_registered": True, "nickname": "เก่า"}
+        pending_doc = {"user_id": "U_PEND", "is_registered": False, "registration_status": "pending"}
+        rejected_doc = {"user_id": "U_REJ", "is_registered": False, "registration_status": "rejected"}
+
+        self.assertTrue(database.is_user_approved(legacy_doc))
+        self.assertFalse(database.is_user_approved(pending_doc))
+        self.assertFalse(database.is_user_approved(rejected_doc))
+        self.assertFalse(database.is_user_approved(None))
+
+    @patch("app.modules.payment_service.complete_transaction")
+    @patch("app.modules.handlers.postbacks.get_transaction")
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_non_admin_cannot_self_approve_or_reject_payment(
+        self, mock_api, mock_get_tx, mock_complete
+    ):
+        event = _make_postback_event("U_ATTACKER", "action=approve&txid=tx1")
+        postbacks.handle_postback(event)
+        mock_get_tx.assert_not_called()
+        mock_complete.assert_not_called()
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.ONLY_ADMIN)
+
+    @patch("app.modules.handlers.postbacks.approve_registration")
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_non_admin_cannot_approve_registration(self, mock_api, mock_approve_reg):
+        event = _make_postback_event("U_ATTACKER", "action=approve_regis&uid=U_ATTACKER")
+        postbacks.handle_postback(event)
+        mock_approve_reg.assert_not_called()
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.ONLY_ADMIN)
+
+    @patch("app.modules.rich_menu.link_member_menu")
+    @patch("app.modules.handlers.postbacks.approve_registration", return_value=True)
+    @patch(
+        "app.modules.handlers.postbacks.get_user",
+        return_value={"user_id": "U_NEW", "nickname": "ใหม่", "is_registered": False, "registration_status": "pending"},
+    )
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_admin_approves_registration_links_menu_and_notifies_user(
+        self, mock_api, mock_get_user, mock_approve, mock_link_menu
+    ):
+        event = _make_postback_event("U_ADMIN", "action=approve_regis&uid=U_NEW")
+        postbacks.handle_postback(event)
+        mock_approve.assert_called_once_with("U_NEW")
+        mock_link_menu.assert_called_once_with("U_NEW")
+        mock_api.push_message.assert_called_once()
+        self.assertEqual(mock_api.push_message.call_args[0][0], "U_NEW")
+        self.assertIn("อนุมัติสมาชิก", mock_api.reply_message.call_args[0][1].text)
+
+    @patch("app.modules.rich_menu.link_member_menu")
+    @patch("app.modules.handlers.postbacks.reject_registration", return_value=True)
+    @patch(
+        "app.modules.handlers.postbacks.get_user",
+        return_value={"user_id": "U_NEW", "nickname": "ใหม่", "is_registered": False, "registration_status": "pending"},
+    )
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_admin_rejects_registration_notifies_user_without_member_menu(
+        self, mock_api, mock_get_user, mock_reject, mock_link_menu
+    ):
+        event = _make_postback_event("U_ADMIN", "action=reject_regis&uid=U_NEW")
+        postbacks.handle_postback(event)
+        mock_reject.assert_called_once_with("U_NEW")
+        mock_link_menu.assert_not_called()
+        mock_api.push_message.assert_called_once()
+        self.assertEqual(
+            mock_api.push_message.call_args[0][1].text,
+            OnboardingMsg.REGISTRATION_REJECTED_PUSH,
+        )
+
+    @patch("app.modules.handlers.postbacks.approve_registration")
+    @patch(
+        "app.modules.handlers.postbacks.get_user",
+        return_value={"user_id": "U_LEGACY", "nickname": "เก่า", "is_registered": True},
+    )
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_admin_approve_regis_blocks_already_approved_or_legacy_user(
+        self, mock_api, mock_get_user, mock_approve
+    ):
+        event = _make_postback_event("U_ADMIN", "action=approve_regis&uid=U_LEGACY")
+        postbacks.handle_postback(event)
+        mock_approve.assert_not_called()
+        self.assertIn("อนุมัติ", mock_api.reply_message.call_args[0][1].text)
+
+    @patch("app.routes.get_slip_image", return_value={"filename": "slip.jpg", "data": b"fakejpeg"})
+    def test_slip_route_requires_valid_hmac_token(self, mock_get_slip):
+        client = TestClient(app)
+        valid_id = "507f1f77bcf86cd799439011"
+
+        res_no_token = client.get(f"/slip/{valid_id}")
+        self.assertEqual(res_no_token.status_code, 403)
+        mock_get_slip.assert_not_called()
+
+        res_bad_token = client.get(f"/slip/{valid_id}?token=deadbeef")
+        self.assertEqual(res_bad_token.status_code, 403)
+        mock_get_slip.assert_not_called()
+
+        signed_url = build_slip_url("http://testserver", valid_id)
+        path_with_query = signed_url.replace("http://testserver", "")
+        res_ok = client.get(path_with_query)
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertEqual(res_ok.content, b"fakejpeg")
+        self.assertEqual(res_ok.headers.get("x-content-type-options"), "nosniff")
+
+    def test_callback_without_signature_returns_400(self):
+        client = TestClient(app)
+        res = client.post("/callback", content="{}")
+        self.assertEqual(res.status_code, 400)
+
+    def test_slip_token_verification(self):
+        fid = "507f1f77bcf86cd799439011"
+        url = build_slip_url("https://example.com/", fid)
+        token = url.split("token=")[-1]
+        self.assertTrue(verify_slip_token(fid, token))
+        self.assertFalse(verify_slip_token("507f1f77bcf86cd799439012", token))
 
 
 if __name__ == "__main__":

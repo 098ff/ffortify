@@ -24,6 +24,17 @@ class AdminMsg:
     STATUS_APPROVED_WORD = "อนุมัติ"
     STATUS_REJECTED_WORD = "ปฏิเสธ"
 
+    # Registration approval card
+    REGIS_REQUEST_BADGE = "คำขอสมัครสมาชิกใหม่"
+    REGIS_REQUEST_ALT_TEXT = "มีคำขอสมัครสมาชิกใหม่รอตรวจสอบ"
+    REGIS_PENDING_SECTION_BADGE = "⏳ รออนุมัติสมัครสมาชิก"
+    REGIS_LBL_FULLNAME = "ชื่อ-นามสกุล"
+    REGIS_LBL_NICKNAME = "ชื่อเล่น"
+    REGIS_LBL_PHONE = "เบอร์โทร"
+    REGIS_LBL_EMAIL = "อีเมล"
+    BTN_APPROVE_REGIS = "✅ อนุมัติสมาชิก"
+    BTN_REJECT_REGIS = "❌ ปฏิเสธ"
+
     # Member directory Flex
     MEMBERS_EMPTY = "ยังไม่มีสมาชิกลงทะเบียนในระบบ"
     MEMBERS_BADGE = "รายชื่อสมาชิกทั้งหมด"
@@ -180,3 +191,19 @@ class AdminMsg:
     @staticmethod
     def status_text_header(count: int) -> str:
         return f"📊 สถานะสมาชิกทั้งหมด ({count} คน)\n"
+
+    @staticmethod
+    def pending_regis_count(count: int) -> str:
+        return f"รออนุมัติสมัครสมาชิก {count} คน"
+
+    @staticmethod
+    def regis_already_processed(status_msg: str) -> str:
+        return f"⚠️ คำขอสมัครสมาชิกนี้ถูก '{status_msg}' ไปเรียบร้อยแล้วค่ะ"
+
+    @staticmethod
+    def reply_regis_approved(nickname: str) -> str:
+        return f"✅ อนุมัติสมาชิก '{nickname}' และเปิดเมนูสมาชิกให้เรียบร้อยแล้วค่ะ"
+
+    @staticmethod
+    def reply_regis_rejected(nickname: str) -> str:
+        return f"❌ ปฏิเสธคำขอสมัครสมาชิกของ '{nickname}' เรียบร้อยค่ะ"

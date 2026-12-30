@@ -17,3 +17,8 @@ class Config:
     MONTHLY_PRICE = 41.5  # ราคาต่อเดือน (บาท)
 
     SLIP_TIMEOUT_HOURS = int(os.environ.get('SLIP_TIMEOUT_HOURS') or 1)
+
+    @classmethod
+    def is_admin(cls, user_id: str | None) -> bool:
+        """Return True only when both ADMIN_USER_ID and user_id are non-empty and match."""
+        return bool(user_id and cls.ADMIN_USER_ID and user_id == cls.ADMIN_USER_ID)

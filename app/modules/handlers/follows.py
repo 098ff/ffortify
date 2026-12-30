@@ -9,7 +9,7 @@ from app.ui.flex_messages import create_welcome_register_flex
 
 @handler.add(FollowEvent)
 def handle_follow(event):
-    user_id = event.source.user_id
+    user_id = getattr(event.source, "user_id", None)
 
     with request_guard.guard(user_id, "follow") as allowed:
         if not allowed:
@@ -27,7 +27,7 @@ def handle_follow(event):
         # Keep role-appropriate Rich Menu on follow/unblock
         try:
             from app.modules.rich_menu import link_admin_menu, link_member_menu
-            if user_id == Config.ADMIN_USER_ID:
+            if Config.is_admin(user_id):
                 link_admin_menu()
             elif check_is_registered(user_id):
                 link_member_menu(user_id)
