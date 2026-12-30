@@ -18,6 +18,15 @@ users_col = db["users"]
 transactions_col = db["transactions"]
 slips_col = db["slips"]
 
+def ensure_indexes():
+    """Create MongoDB indexes so lookups and status dashboards stay fast."""
+    users_col.create_index("user_id")
+    users_col.create_index("is_registered")
+    transactions_col.create_index([("uid", 1), ("is_deleted", 1), ("created_at", -1)])
+    transactions_col.create_index([("status", 1), ("is_deleted", 1), ("created_at", -1)])
+    db["rich_menus"].create_index("role")
+
+
 # -------------------------------
 # User Functions
 # -------------------------------
@@ -109,23 +118,27 @@ def get_transaction(tx_id):
 
 
 def complete_transaction(tx_id):
-    transactions_col.update_one(
-        {"_id": tx_id},
+    """Atomically transition a pending transaction to completed. Returns True if claimed."""
+    result = transactions_col.update_one(
+        {"_id": tx_id, "status": "pending", "is_deleted": {"$ne": True}},
         {"$set": {
             "status": "completed",
             "approved_at": datetime.now()
         }}
     )
+    return result.modified_count > 0
 
 
 def reject_transaction(tx_id):
-    transactions_col.update_one(
-        {"_id": tx_id},
+    """Atomically transition a pending transaction to rejected. Returns True if claimed."""
+    result = transactions_col.update_one(
+        {"_id": tx_id, "status": "pending", "is_deleted": {"$ne": True}},
         {"$set": {
             "status": "rejected",
             "rejected_at": datetime.now()
         }}
     )
+    return result.modified_count > 0
 
 
 def get_user_transactions(user_id):
@@ -156,10 +169,36 @@ def get_all_registered_users():
 
 def get_all_member_statuses():
     """
-    ดึงสถานะสมาชิกทุกคน พร้อมข้อมูลการจ่ายล่าสุด
+    ดึงสถานะสมาชิกทุกคน พร้อมข้อมูลการจ่ายล่าสุด (2 queries รวม แทน N+1)
     Returns: list of dicts with user info + latest transaction info
     """
     members = list(users_col.find({"is_registered": True}))
+    all_txs = list(transactions_col.find(
+        {"is_deleted": {"$ne": True}},
+        sort=[("created_at", -1)]
+    ))
+
+    most_recent_by_uid = {}
+    latest_completed_by_uid = {}
+    has_pending_by_uid = {}
+
+    for tx in all_txs:
+        uid = tx.get("uid")
+        if not uid:
+            continue
+        if uid not in most_recent_by_uid:
+            most_recent_by_uid[uid] = tx
+        status = tx.get("status")
+        if status == "pending":
+            has_pending_by_uid[uid] = True
+        elif status == "completed":
+            prev = latest_completed_by_uid.get(uid)
+            prev_dt = (prev.get("approved_at") or datetime.min) if prev else datetime.min
+            curr_dt = tx.get("approved_at") or datetime.min
+            if prev is None or curr_dt > prev_dt:
+                latest_completed_by_uid[uid] = tx
+
+    now = get_thai_time().replace(tzinfo=None)
     result = []
 
     for member in members:
@@ -168,30 +207,12 @@ def get_all_member_statuses():
         first_name = member.get("first_name", "")
         next_due = member.get("next_due_date")
 
-        # หา Transaction ล่าสุดที่ approved
-        latest_tx = transactions_col.find_one(
-            {"uid": user_id, "status": "completed", "is_deleted": {"$ne": True}},
-            sort=[("approved_at", -1)]
-        )
-
-        # หา Transaction ล่าสุดทั้งหมด (รวม pending เพื่อใช้แสดงในหน้า Admin detail)
-        most_recent_tx = transactions_col.find_one(
-            {"uid": user_id, "is_deleted": {"$ne": True}},
-            sort=[("created_at", -1)]
-        )
-        pending_tx = transactions_col.find_one(
-            {"uid": user_id, "status": "pending", "is_deleted": {"$ne": True}},
-            sort=[("created_at", -1)]
-        )
-
+        latest_tx = latest_completed_by_uid.get(user_id)
+        most_recent_tx = most_recent_by_uid.get(user_id)
         last_paid_date = latest_tx.get("approved_at") if latest_tx else None
-        
+
         # เช็คว่า overdue หรือไม่ (อ้างอิงเวลาไทย UTC+7)
-        is_overdue = False
-        if next_due:
-            now = get_thai_time().replace(tzinfo=None)
-            if next_due <= now:
-                is_overdue = True
+        is_overdue = bool(next_due and next_due <= now)
 
         result.append({
             "user_id": user_id,
@@ -204,7 +225,7 @@ def get_all_member_statuses():
             "next_amount": Config.MONTHLY_PRICE,
             "last_paid_date": last_paid_date,
             "is_overdue": is_overdue,
-            "has_pending": pending_tx is not None,
+            "has_pending": bool(has_pending_by_uid.get(user_id)),
             "billing": latest_tx.get("billing", "-") if latest_tx else "-",
             "latest_tx": most_recent_tx,
             "latest_slip_id": most_recent_tx.get("slip_id") if most_recent_tx else None,

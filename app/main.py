@@ -9,6 +9,11 @@ app.include_router(router)
 
 @app.on_event("startup")
 async def startup_event():
+    try:
+        from app.setup.database import ensure_indexes
+        ensure_indexes()
+    except Exception as e:
+        print(f"⚠️ MongoDB index init error (non-critical): {e}")
     start_scheduler()
     # Initialize Rich Menus (version-aware: recreates if layout changed)
     try:

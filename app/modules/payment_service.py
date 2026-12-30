@@ -1,3 +1,4 @@
+from typing import Optional
 from linebot.models import TextSendMessage
 from app.messages import MemberMsg
 from app.modules.line_api import line_bot_api
@@ -14,8 +15,14 @@ from app.utils.date_time import (
 )
 
 
-def approve_payment_transaction(tx_data: dict, tx_id: str) -> str:
-    """Approve a pending payment transaction, update user's due date, and notify the member."""
+def approve_payment_transaction(tx_data: dict, tx_id: str) -> Optional[str]:
+    """
+    Atomically approve a pending payment transaction, update user's due date, and notify member.
+    Returns formatted Thai due date, or None if already processed concurrently.
+    """
+    if not complete_transaction(tx_id):
+        return None
+
     user_id = tx_data["uid"]
     months = int(tx_data["cnt_month"])
     billing_txt = tx_data["billing"]
@@ -27,7 +34,6 @@ def approve_payment_transaction(tx_data: dict, tx_id: str) -> str:
         new_due_date = calculate_next_bill_date(current_due, months)
 
     update_user_payment(user_id, tx_id, new_due_date)
-    complete_transaction(tx_id)
 
     thai_year = new_due_date.year + 543
     thai_month = THAI_MONTHS[new_due_date.month - 1]
@@ -43,12 +49,19 @@ def approve_payment_transaction(tx_data: dict, tx_id: str) -> str:
     return thai_date_str
 
 
-def reject_payment_transaction(tx_data: dict, tx_id: str) -> None:
-    """Reject a pending payment transaction and notify the member."""
-    reject_transaction(tx_id)
+def reject_payment_transaction(tx_data: dict, tx_id: str) -> bool:
+    """
+    Atomically reject a pending payment transaction and notify member.
+    Returns False if already processed concurrently.
+    """
+    if not reject_transaction(tx_id):
+        return False
+
     try:
         line_bot_api.push_message(
             tx_data["uid"], TextSendMessage(text=MemberMsg.PAYMENT_REJECTED_PUSH)
         )
     except Exception as exc:
         print(f"Push reject notify error (non-critical): {exc}")
+
+    return True

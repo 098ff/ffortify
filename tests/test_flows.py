@@ -12,10 +12,29 @@ os.environ.setdefault("GROUP_ID_TO_ALERT", "G_ALERT")
 
 from linebot.models import FlexSendMessage, ImageSendMessage
 from app.modules.handlers import follows, messages, postbacks
-from app.modules import rich_menu, scheduler
+from app.modules import line_api, payment_service, rich_menu, scheduler
+from app.modules.request_guard import RequestGuard, request_guard
 from app.setup import database
 from app.ui import flex_messages
-from app.messages import MemberMsg, OnboardingMsg, SchedulerMsg, ValidationMsg
+from app.messages import AdminMsg, MemberMsg, OnboardingMsg, SchedulerMsg, ValidationMsg
+
+
+def setUpModule():
+    # Prevent real HTTP calls from start_chat_loading during offline unit tests
+    for mod in (follows, messages, postbacks):
+        mod._orig_start_chat_loading = mod.start_chat_loading
+        mod.start_chat_loading = lambda *args, **kwargs: None
+
+
+def tearDownModule():
+    for mod in (follows, messages, postbacks):
+        if hasattr(mod, "_orig_start_chat_loading"):
+            mod.start_chat_loading = mod._orig_start_chat_loading
+
+
+class _ResetGuardMixin:
+    def setUp(self):
+        request_guard.reset()
 
 
 def _make_text_event(user_id, text, reply_token="reply_tok", source_type="user"):
@@ -34,7 +53,7 @@ def _make_postback_event(user_id, data, reply_token="reply_tok"):
     )
 
 
-class TestFollowAndRegistrationFlows(unittest.TestCase):
+class TestFollowAndRegistrationFlows(_ResetGuardMixin, unittest.TestCase):
     @patch("app.modules.rich_menu.link_admin_menu")
     @patch("app.modules.handlers.follows.check_is_registered", return_value=True)
     @patch("app.modules.handlers.follows.line_bot_api")
@@ -80,6 +99,7 @@ class TestFollowAndRegistrationFlows(unittest.TestCase):
         )
 
         mock_api.reset_mock()
+        request_guard.reset()
         bad_email_event = _make_text_event(
             "U_1", "#regis\nสมชาย ใจดี\nชาย\n0800000000\ninvalid_email"
         )
@@ -90,7 +110,7 @@ class TestFollowAndRegistrationFlows(unittest.TestCase):
         )
 
 
-class TestUnregisteredAndPostbackFlows(unittest.TestCase):
+class TestUnregisteredAndPostbackFlows(_ResetGuardMixin, unittest.TestCase):
     @patch("app.modules.handlers.postbacks.check_is_registered", return_value=False)
     @patch("app.modules.handlers.postbacks.line_bot_api")
     def test_unregistered_taps_start_registration(self, mock_api, mock_reg):
@@ -115,7 +135,7 @@ class TestUnregisteredAndPostbackFlows(unittest.TestCase):
         )
 
 
-class TestPaymentAndAdminFlows(unittest.TestCase):
+class TestPaymentAndAdminFlows(_ResetGuardMixin, unittest.TestCase):
     @patch("app.modules.handlers.messages.has_pending_transaction", return_value=True)
     @patch("app.modules.handlers.messages.get_user", return_value={"user_id": "U_1", "nickname": "ชาย"})
     @patch("app.modules.handlers.messages.check_is_registered", return_value=True)
@@ -202,7 +222,7 @@ class TestSchedulerFlows(unittest.TestCase):
         self.assertEqual(mock_api.push_message.call_args[0][1].text, SchedulerMsg.MONTHLY_REMINDER)
 
 
-class TestFlexAndAdminTwoButtonFlows(unittest.TestCase):
+class TestFlexAndAdminTwoButtonFlows(_ResetGuardMixin, unittest.TestCase):
     def test_admin_rich_menu_has_two_postback_buttons(self):
         self.assertEqual(rich_menu.RICH_MENU_VERSION, "18-flex")
         self.assertEqual(rich_menu.ADMIN_RICH_MENU["size"], {"width": 2500, "height": 843})
@@ -311,6 +331,87 @@ class TestFlexAndAdminTwoButtonFlows(unittest.TestCase):
         reply_msg = mock_api.reply_message.call_args[0][1]
         self.assertIsInstance(reply_msg, FlexSendMessage)
         self.assertEqual(reply_msg.contents.styles.body.background_color, "#FFFFFF")
+
+
+class TestPerfLoadingAndRequestGuard(_ResetGuardMixin, unittest.TestCase):
+    def test_cooldown_silently_drops_rapid_duplicate_taps(self):
+        guard = RequestGuard(default_cooldown=2.5)
+        ran = []
+        with guard.guard("U_1", "pb:admin_all_status:") as allowed1:
+            if allowed1:
+                ran.append("first")
+        with guard.guard("U_1", "pb:admin_all_status:") as allowed2:
+            if allowed2:
+                ran.append("second")
+        # Different action for same user after first completed should still run immediately
+        with guard.guard("U_1", "pb:admin_member_detail:U_2") as allowed3:
+            if allowed3:
+                ran.append("other_action")
+        self.assertEqual(ran, ["first", "other_action"])
+
+    def test_in_flight_lock_drops_concurrent_same_user(self):
+        guard = RequestGuard(default_cooldown=0.0)
+        results = []
+        with guard.guard("U_1", "pb:a:") as outer:
+            results.append(outer)
+            with guard.guard("U_1", "pb:b:") as inner_same_user:
+                results.append(inner_same_user)
+            with guard.guard("U_2", "pb:b:") as inner_other_user:
+                results.append(inner_other_user)
+        self.assertEqual(results, [True, False, True])
+
+    @patch("app.modules.handlers.postbacks.get_all_member_statuses", return_value=[])
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_postback_spam_only_executes_once_and_calls_loading(self, mock_api, mock_statuses):
+        called_loading = []
+        with patch.object(postbacks, "start_chat_loading", side_effect=lambda uid: called_loading.append(uid)):
+            event = _make_postback_event("U_ADMIN", "action=admin_all_status")
+            postbacks.handle_postback(event)
+            postbacks.handle_postback(event)
+            postbacks.handle_postback(event)
+
+        self.assertEqual(mock_api.reply_message.call_count, 1)
+        self.assertEqual(called_loading, ["U_ADMIN"])
+
+    @patch("app.modules.line_api.requests.post")
+    def test_start_chat_loading_posts_correct_payload(self, mock_post):
+        line_api.start_chat_loading("U_TEST", loading_seconds=12)
+        mock_post.assert_called_once()
+        kwargs = mock_post.call_args.kwargs
+        self.assertEqual(kwargs["json"], {"chatId": "U_TEST", "loadingSeconds": 12})
+
+    @patch("app.modules.payment_service.line_bot_api")
+    @patch("app.modules.payment_service.update_user_payment")
+    @patch("app.modules.payment_service.complete_transaction", return_value=False)
+    def test_approve_aborts_cleanly_when_atomic_claim_fails(
+        self, mock_complete, mock_update_pay, mock_api
+    ):
+        res = payment_service.approve_payment_transaction(
+            {"uid": "U_1", "cnt_month": 1, "billing": "ม.ค. 70"}, "tx_dup"
+        )
+        self.assertIsNone(res)
+        mock_update_pay.assert_not_called()
+        mock_api.push_message.assert_not_called()
+
+    @patch("app.setup.database.transactions_col")
+    @patch("app.setup.database.users_col")
+    def test_get_all_member_statuses_batches_without_n_plus_1(self, mock_users, mock_txs):
+        mock_users.find.return_value = [
+            {"user_id": "U_1", "nickname": "เอ", "first_name": "เอ"},
+            {"user_id": "U_2", "nickname": "บี", "first_name": "บี"},
+        ]
+        mock_txs.find.return_value = [
+            {"_id": "t2", "uid": "U_1", "status": "pending", "slip_id": "s2", "created_at": datetime(2026, 12, 2)},
+            {"_id": "t1", "uid": "U_1", "status": "completed", "billing": "พ.ย. 69", "approved_at": datetime(2026, 11, 10), "slip_id": "s1", "created_at": datetime(2026, 11, 10)},
+        ]
+        statuses = database.get_all_member_statuses()
+        self.assertEqual(mock_users.find.call_count, 1)
+        self.assertEqual(mock_txs.find.call_count, 1)
+        self.assertEqual(mock_txs.find_one.call_count, 0)
+        self.assertEqual(len(statuses), 2)
+        self.assertTrue(statuses[0]["has_pending"])
+        self.assertEqual(statuses[0]["latest_slip_id"], "s2")
+        self.assertEqual(statuses[0]["billing"], "พ.ย. 69")
 
 
 if __name__ == "__main__":
