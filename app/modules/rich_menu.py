@@ -51,7 +51,7 @@ DEFAULT_RICH_MENU = {
                 "type": "postback",
                 "label": "ลงทะเบียน",
                 "data": "action=start_registration",
-                "displayText": "📝 เริ่มการลงทะเบียน"
+                "displayText": "📝 ลงทะเบียนสมาชิก"
             }
         },
         {
@@ -60,7 +60,7 @@ DEFAULT_RICH_MENU = {
                 "type": "postback",
                 "label": "คำสั่ง",
                 "data": "action=default_help",
-                "displayText": "❓ วิธีใช้และคำสั่ง"
+                "displayText": "❓ วิธีใช้งาน"
             }
         }
     ]
@@ -101,7 +101,7 @@ MEMBER_RICH_MENU = {
                 "type": "postback",
                 "label": "คำสั่ง",
                 "data": "action=member_help",
-                "displayText": "❓ ดูคำสั่งทั้งหมด"
+                "displayText": "❓ คู่มือใช้งาน"
             }
         }
     ]
@@ -133,7 +133,7 @@ ADMIN_RICH_MENU = {
                 "type": "postback",
                 "label": "ดูสลิป",
                 "data": "action=admin_slip_center",
-                "displayText": "🧾 ดูสลิปรายการ"
+                "displayText": "🧾 ดูสลิปทั้งหมด"
             }
         }
     ]
@@ -372,7 +372,7 @@ def force_recreate_all():
 
 
 # Bump this version when Rich Menu layout/areas/images change.
-RICH_MENU_VERSION = "17-flex"
+RICH_MENU_VERSION = "18-flex"
 
 
 def initialize_rich_menus():

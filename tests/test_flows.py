@@ -211,7 +211,7 @@ class TestSchedulerFlows(unittest.TestCase):
 
 class TestFlexAndAdminTwoButtonFlows(unittest.TestCase):
     def test_admin_rich_menu_has_two_postback_buttons(self):
-        self.assertEqual(rich_menu.RICH_MENU_VERSION, "17-flex")
+        self.assertEqual(rich_menu.RICH_MENU_VERSION, "18-flex")
         self.assertEqual(rich_menu.ADMIN_RICH_MENU["size"], {"width": 2500, "height": 843})
         self.assertEqual(len(rich_menu.ADMIN_RICH_MENU["areas"]), 2)
         self.assertEqual(
