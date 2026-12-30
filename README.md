@@ -133,10 +133,15 @@ All user-facing features are accessed **exclusively via Rich Menu buttons**. The
 ```text
 ffortify/
 ├── app/
-│   ├── messages/                # Centralized Bot Messages
-│   │   ├── __init__.py
-│   │   ├── no_param.py          # Static response messages
-│   │   └── with_param.py        # Dynamic response formatters
+│   ├── messages/                # Centralized Bot Messages (Class Namespaces by Role)
+│   │   ├── __init__.py          # Exports CommonMsg, OnboardingMsg, MemberMsg, AdminMsg, ValidationMsg, RichMenuMsg, SchedulerMsg
+│   │   ├── common.py            # Shared brand, status badges, generic errors
+│   │   ├── onboarding.py        # Default / unregistered user copy & #regis guide
+│   │   ├── member.py            # Member status, slip upload, #โอน & notifications
+│   │   ├── admin.py             # Admin member list, detail, slip center & delete copy
+│   │   ├── validation.py        # Input validation & command-format errors
+│   │   ├── rich_menu.py         # Rich Menu labels, chat bars & displayText
+│   │   └── scheduler.py         # Monthly reminder & overdue notification copy
 │   ├── modules/
 │   │   ├── handlers/            # Event Handlers
 │   │   │   ├── __init__.py      # Handler exports

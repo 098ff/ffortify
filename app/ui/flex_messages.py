@@ -1,4 +1,5 @@
 from urllib.parse import quote
+from app.messages import AdminMsg, CommonMsg, MemberMsg, OnboardingMsg
 from app.setup.config import Config
 from app.utils.date_time import get_thai_month_year
 
@@ -67,12 +68,12 @@ def _kv_row(label: str, value: str, value_color: str = TEXT_MAIN, bold: bool = F
 def _member_status_meta(m: dict) -> tuple:
     """Return (badge_text, color_hex) for a member status entry."""
     if m.get("has_pending"):
-        return ("⏳ รอตรวจ", AMBER)
+        return (CommonMsg.STATUS_PENDING, AMBER)
     if m.get("is_overdue"):
-        return ("🔴 ค้างชำระ", RED)
+        return (CommonMsg.STATUS_OVERDUE, RED)
     if m.get("next_due_date"):
-        return ("🟢 ปกติ", GREEN)
-    return ("⚪ ยังไม่มีรอบบิล", TEXT_MUTED)
+        return (CommonMsg.STATUS_NORMAL, GREEN)
+    return (CommonMsg.STATUS_NO_BILL, TEXT_MUTED)
 
 
 # ============================================================
@@ -81,7 +82,6 @@ def _member_status_meta(m: dict) -> tuple:
 
 def create_welcome_register_flex() -> dict:
     """Clean white-purple welcome & registration guide Flex Bubble."""
-    prefill = "#regis\n[ชื่อจริง] [นามสกุล]\n[ชื่อเล่น]\n[เบอร์โทร]\n[อีเมล]"
     return {
         "type": "bubble",
         "styles": {"body": {"backgroundColor": WHITE}, "footer": {"backgroundColor": WHITE, "separator": True}},
@@ -90,8 +90,8 @@ def create_welcome_register_flex() -> dict:
             "layout": "vertical",
             "spacing": "md",
             "contents": [
-                _header_badge("N'FOII SPOTIFY BOT"),
-                {"type": "text", "text": "สวัสดีค่า น้องฝอยพร้อมดูแลแล้วนะคะ 🥸", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
+                _header_badge(CommonMsg.BRAND_BADGE),
+                {"type": "text", "text": OnboardingMsg.WELCOME_TITLE, "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
                 {
                     "type": "box",
                     "layout": "vertical",
@@ -100,8 +100,8 @@ def create_welcome_register_flex() -> dict:
                     "paddingAll": "12px",
                     "spacing": "xs",
                     "contents": [
-                        {"type": "text", "text": "Spotify Family Plan", "weight": "bold", "size": "sm", "color": PURPLE_DARK},
-                        {"type": "text", "text": f"ค่าบริการ ฿{Config.MONTHLY_PRICE:g} / เดือน • รอบบิลทุกวันที่ 13", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                        {"type": "text", "text": CommonMsg.PLAN_NAME, "weight": "bold", "size": "sm", "color": PURPLE_DARK},
+                        {"type": "text", "text": CommonMsg.plan_rate_summary(Config.MONTHLY_PRICE), "size": "xs", "color": TEXT_MUTED, "wrap": True},
                     ],
                 },
                 {
@@ -109,10 +109,10 @@ def create_welcome_register_flex() -> dict:
                     "layout": "vertical",
                     "spacing": "xs",
                     "contents": [
-                        {"type": "text", "text": "ตัวอย่างการพิมพ์สมัครสมาชิก:", "size": "xs", "weight": "bold", "color": TEXT_MAIN},
+                        {"type": "text", "text": OnboardingMsg.REGIS_EXAMPLE_HEADER, "size": "xs", "weight": "bold", "color": TEXT_MAIN},
                         {
                             "type": "text",
-                            "text": "#regis\nสมชาย ใจดี\nชาย\n0800000000\nexample@gmail.com",
+                            "text": OnboardingMsg.REGIS_EXAMPLE_BODY,
                             "size": "xs",
                             "color": TEXT_MUTED,
                             "wrap": True,
@@ -130,12 +130,16 @@ def create_welcome_register_flex() -> dict:
                     "type": "button",
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
-                    "action": _oa_prefill_action("📝 สมัครสมาชิก (#regis)", prefill, "action=start_registration"),
+                    "action": _oa_prefill_action(
+                        OnboardingMsg.BTN_REGISTER,
+                        OnboardingMsg.REGIS_PREFILL,
+                        "action=start_registration",
+                    ),
                 },
                 {
                     "type": "button",
                     "style": "secondary",
-                    "action": {"type": "postback", "label": "❓ วิธีใช้งาน", "data": "action=default_help"},
+                    "action": {"type": "postback", "label": OnboardingMsg.BTN_HELP, "data": "action=default_help"},
                 },
             ],
         },
@@ -144,7 +148,6 @@ def create_welcome_register_flex() -> dict:
 
 def create_default_help_flex() -> dict:
     """Clean white-purple onboarding guide for unregistered users."""
-    prefill = "#regis\n[ชื่อจริง] [นามสกุล]\n[ชื่อเล่น]\n[เบอร์โทร]\n[อีเมล]"
     return {
         "type": "bubble",
         "styles": {"body": {"backgroundColor": WHITE}, "footer": {"backgroundColor": WHITE, "separator": True}},
@@ -153,8 +156,8 @@ def create_default_help_flex() -> dict:
             "layout": "vertical",
             "spacing": "md",
             "contents": [
-                _header_badge("วิธีสมัครสมาชิก"),
-                {"type": "text", "text": "สมัครง่าย ๆ ใน 3 ขั้นตอน", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
+                _header_badge(OnboardingMsg.HELP_BADGE),
+                {"type": "text", "text": OnboardingMsg.HELP_TITLE, "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
                 {
                     "type": "box",
                     "layout": "vertical",
@@ -163,12 +166,11 @@ def create_default_help_flex() -> dict:
                     "paddingAll": "12px",
                     "spacing": "sm",
                     "contents": [
-                        {"type": "text", "text": "1️⃣ กดปุ่ม 'สมัครสมาชิก' ด้านล่าง", "size": "xs", "color": TEXT_MAIN, "wrap": True},
-                        {"type": "text", "text": "2️⃣ กรอกชื่อ ชื่อเล่น เบอร์ อีเมล แล้วกดส่ง", "size": "xs", "color": TEXT_MAIN, "wrap": True},
-                        {"type": "text", "text": "3️⃣ เมนูด้านล่างจะเปลี่ยนเป็นเมนูสมาชิกอัตโนมัติ", "size": "xs", "color": TEXT_MAIN, "wrap": True},
+                        {"type": "text", "text": step, "size": "xs", "color": TEXT_MAIN, "wrap": True}
+                        for step in OnboardingMsg.HELP_STEPS
                     ],
                 },
-                {"type": "text", "text": "หากลงทะเบียนแล้วเมนูไม่เปลี่ยน ติดต่อแอดมินได้เลยนะคะ", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                {"type": "text", "text": OnboardingMsg.HELP_FOOTER_NOTE, "size": "xs", "color": TEXT_MUTED, "wrap": True},
             ],
         },
         "footer": {
@@ -179,7 +181,11 @@ def create_default_help_flex() -> dict:
                     "type": "button",
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
-                    "action": _oa_prefill_action("📝 สมัครสมาชิกเลย", prefill, "action=start_registration"),
+                    "action": _oa_prefill_action(
+                        OnboardingMsg.BTN_REGISTER_NOW,
+                        OnboardingMsg.REGIS_PREFILL,
+                        "action=start_registration",
+                    ),
                 }
             ],
         },
@@ -193,13 +199,13 @@ def create_default_help_flex() -> dict:
 def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: bool, has_pending: bool, transactions: list) -> dict:
     """Member personal portal Flex Bubble (white-purple clean design)."""
     if has_pending:
-        status_label, status_color = "⏳ รอแอดมินตรวจสอบ", AMBER
+        status_label, status_color = CommonMsg.STATUS_PENDING_ADMIN_REVIEW, AMBER
     elif is_overdue:
-        status_label, status_color = "🔴 เลยกำหนดชำระ", RED
-    elif next_due_thai and next_due_thai != "ยังไม่มีรอบบิล":
-        status_label, status_color = "🟢 ปกติ", GREEN
+        status_label, status_color = CommonMsg.STATUS_OVERDUE_DUE, RED
+    elif next_due_thai and next_due_thai != CommonMsg.NO_BILL_TEXT:
+        status_label, status_color = CommonMsg.STATUS_NORMAL, GREEN
     else:
-        status_label, status_color = "⚪ ยังไม่มีรอบบิล", TEXT_MUTED
+        status_label, status_color = CommonMsg.STATUS_NO_BILL, TEXT_MUTED
 
     visible_txs = [tx for tx in (transactions or []) if tx.get("status") != "rejected"][:5]
     tx_rows = []
@@ -221,7 +227,7 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
             "contents": [
                 {
                     "type": "text",
-                    "text": f"{'✅' if is_paid else '⏳'} ฿{disp_amt} ({months} ด.)",
+                    "text": MemberMsg.tx_row_label(is_paid, disp_amt, months),
                     "size": "xs",
                     "weight": "bold",
                     "color": TEXT_MAIN,
@@ -240,7 +246,7 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
         })
 
     if not tx_rows:
-        tx_rows.append({"type": "text", "text": "ยังไม่มีรายการโอนในระบบค่ะ", "size": "xs", "color": TEXT_MUTED})
+        tx_rows.append({"type": "text", "text": MemberMsg.STATUS_NO_TX, "size": "xs", "color": TEXT_MUTED})
 
     footer_buttons = [
         {
@@ -248,7 +254,7 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
             "style": "primary",
             "color": PURPLE_PRIMARY,
             "height": "sm",
-            "action": {"type": "postback", "label": "💸 ส่งสลิปแจ้งโอน", "data": "action=start_payment"},
+            "action": {"type": "postback", "label": MemberMsg.BTN_SEND_SLIP, "data": "action=start_payment"},
         }
     ]
     if latest_slip_id:
@@ -256,7 +262,7 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
             "type": "button",
             "style": "secondary",
             "height": "sm",
-            "action": {"type": "postback", "label": "🧾 ดูสลิปล่าสุด", "data": "action=member_view_latest_slip"},
+            "action": {"type": "postback", "label": MemberMsg.BTN_VIEW_LATEST_SLIP, "data": "action=member_view_latest_slip"},
         })
 
     return {
@@ -267,8 +273,8 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
             "layout": "vertical",
             "spacing": "md",
             "contents": [
-                _header_badge("สถานะสมาชิกของฉัน"),
-                {"type": "text", "text": f"พี่{nickname}", "weight": "bold", "size": "xl", "color": TEXT_MAIN},
+                _header_badge(MemberMsg.STATUS_BADGE),
+                {"type": "text", "text": MemberMsg.status_title(nickname), "weight": "bold", "size": "xl", "color": TEXT_MAIN},
                 {
                     "type": "box",
                     "layout": "vertical",
@@ -277,13 +283,13 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
                     "paddingAll": "12px",
                     "spacing": "xs",
                     "contents": [
-                        _kv_row("สถานะ", status_label, status_color, bold=True),
-                        _kv_row("รอบบิลถัดไป", next_due_thai or "-", TEXT_MAIN, bold=True),
-                        _kv_row("ยอดต่อเดือน", f"฿{Config.MONTHLY_PRICE:g}", PURPLE_DARK, bold=True),
+                        _kv_row(MemberMsg.STATUS_LBL_STATUS, status_label, status_color, bold=True),
+                        _kv_row(MemberMsg.STATUS_LBL_NEXT_DUE, next_due_thai or "-", TEXT_MAIN, bold=True),
+                        _kv_row(MemberMsg.STATUS_LBL_MONTHLY_PRICE, CommonMsg.currency(Config.MONTHLY_PRICE), PURPLE_DARK, bold=True),
                     ],
                 },
                 {"type": "separator"},
-                {"type": "text", "text": "รายการล่าสุด", "size": "xs", "weight": "bold", "color": TEXT_MUTED},
+                {"type": "text", "text": MemberMsg.STATUS_TX_SECTION, "size": "xs", "weight": "bold", "color": TEXT_MUTED},
                 {"type": "box", "layout": "vertical", "spacing": "xs", "contents": tx_rows},
             ],
         },
@@ -294,17 +300,17 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
 def create_payment_guide_flex(step: int = 1, nickname: str = None) -> dict:
     """Clean white-purple payment submission guide (Step 1: upload slip, Step 2: send #โอน)."""
     nick_placeholder = nickname or "[ชื่อเล่น]"
-    prefill = f"#โอน\n{nick_placeholder}\n41.50\n1\nม.ค. 70"
+    prefill = MemberMsg.pay_prefill(nick_placeholder)
     if step == 2:
-        title = "ได้รับรูปสลิปแล้วค่ะ 📥"
-        badge = "ขั้นตอนที่ 2 / 2"
-        desc = "กดปุ่มด้านล่างเพื่อกรอกรายละเอียด #โอน แล้วแก้ไขยอดเงิน/จำนวนเดือนก่อนส่งได้เลยนะคะ"
-        example_txt = f"#โอน\n{nick_placeholder}\n41.50\n2\nธ.ค. 69 - ม.ค. 70"
+        title = MemberMsg.PAY_STEP2_TITLE
+        badge = MemberMsg.PAY_STEP2_BADGE
+        desc = MemberMsg.PAY_STEP2_DESC
+        example_txt = MemberMsg.pay_example_step2(nick_placeholder)
     else:
-        title = "แจ้งโอนค่า Spotify 💸"
-        badge = "ส่งสลิปชำระเงิน"
-        desc = "1️⃣ ส่งรูปสลิปเข้ามาในแชทนี้ก่อนนะคะ\n2️⃣ แล้วกดปุ่มกรอกรายละเอียด #โอน ด้านล่างค่ะ"
-        example_txt = "#โอน\nชาย\n41.50\n2\nธ.ค. 68 - ม.ค. 69"
+        title = MemberMsg.PAY_STEP1_TITLE
+        badge = MemberMsg.PAY_STEP1_BADGE
+        desc = MemberMsg.PAY_STEP1_DESC
+        example_txt = MemberMsg.PAY_EXAMPLE_STEP1
 
     return {
         "type": "bubble",
@@ -325,7 +331,7 @@ def create_payment_guide_flex(step: int = 1, nickname: str = None) -> dict:
                     "paddingAll": "12px",
                     "spacing": "xs",
                     "contents": [
-                        {"type": "text", "text": "ตัวอย่างรายละเอียด #โอน:", "size": "xs", "weight": "bold", "color": PURPLE_DARK},
+                        {"type": "text", "text": MemberMsg.PAY_EXAMPLE_HEADER, "size": "xs", "weight": "bold", "color": PURPLE_DARK},
                         {"type": "text", "text": example_txt, "size": "xs", "color": TEXT_MAIN, "wrap": True},
                     ],
                 },
@@ -339,7 +345,7 @@ def create_payment_guide_flex(step: int = 1, nickname: str = None) -> dict:
                     "type": "button",
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
-                    "action": _oa_prefill_action("✍️ กรอกรายละเอียด #โอน", prefill, "action=start_payment"),
+                    "action": _oa_prefill_action(MemberMsg.BTN_FILL_TRANSFER, prefill, "action=start_payment"),
                 }
             ],
         },
@@ -356,8 +362,8 @@ def create_member_help_flex() -> dict:
             "layout": "vertical",
             "spacing": "md",
             "contents": [
-                _header_badge("คู่มือสำหรับสมาชิก"),
-                {"type": "text", "text": "ใช้งานง่าย ๆ ผ่านเมนูด้านล่าง 💡", "weight": "bold", "size": "md", "color": TEXT_MAIN, "wrap": True},
+                _header_badge(MemberMsg.HELP_BADGE),
+                {"type": "text", "text": MemberMsg.HELP_TITLE, "weight": "bold", "size": "md", "color": TEXT_MAIN, "wrap": True},
                 {
                     "type": "box",
                     "layout": "vertical",
@@ -366,9 +372,8 @@ def create_member_help_flex() -> dict:
                     "paddingAll": "12px",
                     "spacing": "sm",
                     "contents": [
-                        {"type": "text", "text": "• 📋 ดูรายการ — เช็กวันครบกำหนดและสลิปเก่า", "size": "xs", "color": TEXT_MAIN, "wrap": True},
-                        {"type": "text", "text": "• 💸 ส่งสลิป — ส่งรูปสลิปแล้วพิมพ์ #โอน", "size": "xs", "color": TEXT_MAIN, "wrap": True},
-                        {"type": "text", "text": "• ⏳ รอตรวจสอบ — แอดมินรับยอดแล้วบอทจะแจ้งทันที", "size": "xs", "color": TEXT_MAIN, "wrap": True},
+                        {"type": "text", "text": item, "size": "xs", "color": TEXT_MAIN, "wrap": True}
+                        for item in MemberMsg.HELP_ITEMS
                     ],
                 },
             ],
@@ -383,13 +388,13 @@ def create_member_help_flex() -> dict:
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
                     "height": "sm",
-                    "action": {"type": "postback", "label": "💸 ส่งสลิป", "data": "action=start_payment"},
+                    "action": {"type": "postback", "label": MemberMsg.BTN_SEND_SLIP_SHORT, "data": "action=start_payment"},
                 },
                 {
                     "type": "button",
                     "style": "secondary",
                     "height": "sm",
-                    "action": {"type": "postback", "label": "📋 ดูรายการ", "data": "action=my_transactions"},
+                    "action": {"type": "postback", "label": MemberMsg.BTN_VIEW_LIST, "data": "action=my_transactions"},
                 },
             ],
         },
@@ -401,7 +406,6 @@ def create_member_help_flex() -> dict:
 # ============================================================
 
 def create_admin_flex(name, amount, months, bill_month, tx_id):
-    display_amount = f"{amount:g}"
     return {
         "type": "bubble",
         "styles": {"body": {"backgroundColor": WHITE}, "footer": {"backgroundColor": WHITE, "separator": True}},
@@ -409,7 +413,7 @@ def create_admin_flex(name, amount, months, bill_month, tx_id):
             "type": "box",
             "layout": "vertical",
             "contents": [
-                _header_badge("รายการโอนเงินใหม่"),
+                _header_badge(AdminMsg.TRANSFER_FLEX_BADGE),
                 {"type": "text", "text": str(name), "weight": "bold", "size": "xxl", "color": TEXT_MAIN, "margin": "md"},
                 {"type": "separator", "margin": "lg"},
                 {
@@ -421,9 +425,9 @@ def create_admin_flex(name, amount, months, bill_month, tx_id):
                     "paddingAll": "12px",
                     "spacing": "sm",
                     "contents": [
-                        _kv_row("ยอดโอน", f"฿{display_amount}", PURPLE_DARK, bold=True),
-                        _kv_row("จำนวน", f"{months} เดือน"),
-                        _kv_row("ช่วงเดือน", str(bill_month)),
+                        _kv_row(AdminMsg.LBL_AMOUNT, CommonMsg.currency(amount), PURPLE_DARK, bold=True),
+                        _kv_row(AdminMsg.LBL_MONTHS, CommonMsg.months_count(months)),
+                        _kv_row(AdminMsg.LBL_BILLING, str(bill_month)),
                     ],
                 },
             ],
@@ -437,12 +441,12 @@ def create_admin_flex(name, amount, months, bill_month, tx_id):
                     "type": "button",
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
-                    "action": {"type": "postback", "label": "✅ รับยอด", "data": f"action=approve&txid={tx_id}"},
+                    "action": {"type": "postback", "label": AdminMsg.BTN_APPROVE, "data": f"action=approve&txid={tx_id}"},
                 },
                 {
                     "type": "button",
                     "style": "secondary",
-                    "action": {"type": "postback", "label": "❌ ปฏิเสธ", "data": f"action=reject&txid={tx_id}"},
+                    "action": {"type": "postback", "label": AdminMsg.BTN_REJECT, "data": f"action=reject&txid={tx_id}"},
                 },
             ],
         },
@@ -464,8 +468,8 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                 "layout": "vertical",
                 "spacing": "sm",
                 "contents": [
-                    _header_badge("จัดการสมาชิก"),
-                    {"type": "text", "text": "ยังไม่มีสมาชิกลงทะเบียนในระบบ", "size": "sm", "color": TEXT_MUTED, "wrap": True},
+                    _header_badge(AdminMsg.MEMBERS_HEADER_BADGE),
+                    {"type": "text", "text": AdminMsg.MEMBERS_EMPTY, "size": "sm", "color": TEXT_MUTED, "wrap": True},
                 ],
             },
         }
@@ -474,7 +478,6 @@ def create_admin_members_flex(member_statuses: list) -> dict:
     overdue_cnt = sum(1 for m in member_statuses if m.get("is_overdue"))
     pending_cnt = sum(1 for m in member_statuses if m.get("has_pending"))
 
-    # Sort: pending first, then overdue, then normal
     def _sort_key(m):
         if m.get("has_pending"):
             return (0, m.get("nickname", ""))
@@ -491,10 +494,10 @@ def create_admin_members_flex(member_statuses: list) -> dict:
         rows = []
         for m in chunk:
             uid = m.get("user_id", "")
-            nickname = m.get("nickname") or "ไม่ทราบ"
+            nickname = m.get("nickname") or CommonMsg.UNKNOWN_NICKNAME
             first_name = m.get("first_name") or ""
             next_due = m.get("next_due_date")
-            due_str = f"13 {get_thai_month_year(next_due)}" if next_due else "ยังไม่มีรอบบิล"
+            due_str = CommonMsg.due_date_thai(get_thai_month_year(next_due)) if next_due else CommonMsg.NO_BILL_TEXT
             status_lbl, status_color = _member_status_meta(m)
             display_name = f"{first_name} ({nickname})".strip()
 
@@ -518,7 +521,7 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                         "spacing": "xs",
                         "contents": [
                             {"type": "text", "text": display_name, "size": "sm", "weight": "bold", "color": TEXT_MAIN, "wrap": True},
-                            {"type": "text", "text": f"รอบถัดไป: {due_str} • ฿{Config.MONTHLY_PRICE:g}", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                            {"type": "text", "text": AdminMsg.member_row_subtitle(due_str, Config.MONTHLY_PRICE), "size": "xs", "color": TEXT_MUTED, "wrap": True},
                         ],
                     },
                     {
@@ -528,7 +531,7 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                         "alignItems": "flex-end",
                         "contents": [
                             {"type": "text", "text": status_lbl, "size": "xs", "weight": "bold", "color": status_color, "align": "end"},
-                            {"type": "text", "text": "จัดการ ›", "size": "xs", "color": PURPLE_PRIMARY, "weight": "bold", "align": "end"},
+                            {"type": "text", "text": AdminMsg.ROW_MANAGE, "size": "xs", "color": PURPLE_PRIMARY, "weight": "bold", "align": "end"},
                         ],
                     },
                 ],
@@ -543,7 +546,7 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                 "layout": "vertical",
                 "spacing": "md",
                 "contents": [
-                    _header_badge(f"รายชื่อสมาชิกทั้งหมด{page_suffix}"),
+                    _header_badge(f"{AdminMsg.MEMBERS_BADGE}{page_suffix}"),
                     {
                         "type": "box",
                         "layout": "horizontal",
@@ -556,8 +559,8 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                                 "cornerRadius": "md",
                                 "paddingAll": "8px",
                                 "contents": [
-                                    {"type": "text", "text": "ทั้งหมด", "size": "xxs", "color": PURPLE_DARK, "align": "center"},
-                                    {"type": "text", "text": f"{total} คน", "size": "sm", "weight": "bold", "color": PURPLE_DARK, "align": "center"},
+                                    {"type": "text", "text": AdminMsg.STAT_ALL, "size": "xxs", "color": PURPLE_DARK, "align": "center"},
+                                    {"type": "text", "text": CommonMsg.people_count(total), "size": "sm", "weight": "bold", "color": PURPLE_DARK, "align": "center"},
                                 ],
                             },
                             {
@@ -567,8 +570,8 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                                 "cornerRadius": "md",
                                 "paddingAll": "8px",
                                 "contents": [
-                                    {"type": "text", "text": "ค้างชำระ", "size": "xxs", "color": TEXT_MUTED, "align": "center"},
-                                    {"type": "text", "text": f"{overdue_cnt} คน", "size": "sm", "weight": "bold", "color": RED if overdue_cnt else TEXT_MAIN, "align": "center"},
+                                    {"type": "text", "text": AdminMsg.STAT_OVERDUE, "size": "xxs", "color": TEXT_MUTED, "align": "center"},
+                                    {"type": "text", "text": CommonMsg.people_count(overdue_cnt), "size": "sm", "weight": "bold", "color": RED if overdue_cnt else TEXT_MAIN, "align": "center"},
                                 ],
                             },
                             {
@@ -578,13 +581,13 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                                 "cornerRadius": "md",
                                 "paddingAll": "8px",
                                 "contents": [
-                                    {"type": "text", "text": "รอตรวจ", "size": "xxs", "color": TEXT_MUTED, "align": "center"},
-                                    {"type": "text", "text": f"{pending_cnt} คน", "size": "sm", "weight": "bold", "color": AMBER if pending_cnt else TEXT_MAIN, "align": "center"},
+                                    {"type": "text", "text": AdminMsg.STAT_PENDING, "size": "xxs", "color": TEXT_MUTED, "align": "center"},
+                                    {"type": "text", "text": CommonMsg.people_count(pending_cnt), "size": "sm", "weight": "bold", "color": AMBER if pending_cnt else TEXT_MAIN, "align": "center"},
                                 ],
                             },
                         ],
                     },
-                    {"type": "text", "text": "กดที่ชื่อสมาชิกเพื่อดูรายละเอียดหรือจัดการข้อมูล", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                    {"type": "text", "text": AdminMsg.MEMBERS_HINT, "size": "xs", "color": TEXT_MUTED, "wrap": True},
                     {"type": "box", "layout": "vertical", "spacing": "sm", "contents": rows},
                 ],
             },
@@ -596,7 +599,7 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                         "type": "button",
                         "style": "secondary",
                         "height": "sm",
-                        "action": {"type": "postback", "label": "🧾 ดูสลิปทั้งหมด", "data": "action=admin_slip_center"},
+                        "action": {"type": "postback", "label": AdminMsg.BTN_VIEW_ALL_SLIPS, "data": "action=admin_slip_center"},
                     }
                 ],
             },
@@ -610,30 +613,36 @@ def create_admin_members_flex(member_statuses: list) -> dict:
 def create_admin_member_detail_flex(member_info: dict) -> dict:
     """Actionable Flex Card when Admin clicks on a specific member name."""
     uid = member_info.get("user_id", "")
-    nickname = member_info.get("nickname") or "ไม่ทราบ"
+    nickname = member_info.get("nickname") or CommonMsg.UNKNOWN_NICKNAME
     full_name = f"{member_info.get('first_name', '')} {member_info.get('last_name', '')}".strip() or nickname
     tel = member_info.get("tel_number") or "-"
     email = member_info.get("email") or "-"
 
     next_due = member_info.get("next_due_date")
-    due_str = f"13 {get_thai_month_year(next_due)}" if next_due else "ยังไม่มีรอบบิล"
+    due_str = CommonMsg.due_date_thai(get_thai_month_year(next_due)) if next_due else CommonMsg.NO_BILL_TEXT
     last_paid = member_info.get("last_paid_date")
-    last_paid_str = last_paid.strftime("%d/%m/%Y") if last_paid else "ยังไม่เคยจ่าย"
+    last_paid_str = last_paid.strftime("%d/%m/%Y") if last_paid else AdminMsg.MEMBER_DETAIL_NEVER_PAID
     next_amount = member_info.get("next_amount", Config.MONTHLY_PRICE)
     status_lbl, status_color = _member_status_meta(member_info)
 
     latest_tx = member_info.get("latest_tx")
     latest_slip_id = member_info.get("latest_slip_id")
 
-    tx_summary_text = "ยังไม่มีรายการโอน"
+    tx_summary_text = AdminMsg.MEMBER_DETAIL_NO_TX
     if latest_tx:
         amt = latest_tx.get("amount", 0)
-        disp_amt = f"{amt:g}" if isinstance(amt, float) else str(amt)
         months = latest_tx.get("cnt_month", 1)
         billing = latest_tx.get("billing", "-")
         tx_status = latest_tx.get("status", "pending")
-        tx_badge = "✅ อนุมัติแล้ว" if tx_status == "completed" else ("⏳ รอตรวจสอบ" if tx_status == "pending" else "❌ ปฏิเสธ")
-        tx_summary_text = f"฿{disp_amt} ({months} เดือน) • {billing}\nสถานะ: {tx_badge}"
+        tx_badge = (
+            CommonMsg.STATUS_APPROVED
+            if tx_status == "completed"
+            else (CommonMsg.STATUS_PENDING_FULL if tx_status == "pending" else CommonMsg.STATUS_REJECTED)
+        )
+        tx_summary_text = (
+            f"{CommonMsg.currency(amt)} ({CommonMsg.months_count(months)}) • {billing}\n"
+            f"{MemberMsg.STATUS_LBL_STATUS}: {tx_badge}"
+        )
 
     footer_contents = []
     if latest_tx and latest_tx.get("status") == "pending":
@@ -648,13 +657,13 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
                     "style": "primary",
                     "color": GREEN,
                     "height": "sm",
-                    "action": {"type": "postback", "label": "✅ รับยอด", "data": f"action=approve&txid={tx_id}"},
+                    "action": {"type": "postback", "label": AdminMsg.BTN_APPROVE, "data": f"action=approve&txid={tx_id}"},
                 },
                 {
                     "type": "button",
                     "style": "secondary",
                     "height": "sm",
-                    "action": {"type": "postback", "label": "❌ ปฏิเสธ", "data": f"action=reject&txid={tx_id}"},
+                    "action": {"type": "postback", "label": AdminMsg.BTN_REJECT, "data": f"action=reject&txid={tx_id}"},
                 },
             ],
         })
@@ -667,7 +676,7 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
             "height": "sm",
             "action": {
                 "type": "postback",
-                "label": "🧾 ดูสลิปล่าสุด",
+                "label": AdminMsg.BTN_VIEW_LATEST_SLIP,
                 "data": f"action=admin_view_latest_slip&uid={uid}",
             },
         })
@@ -683,7 +692,7 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
                 "height": "sm",
                 "action": {
                     "type": "postback",
-                    "label": "🗑️ ลบประวัติ",
+                    "label": AdminMsg.BTN_DELETE_HISTORY,
                     "data": f"action=admin_prompt_delete&uid={uid}",
                 },
             },
@@ -693,7 +702,7 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
                 "height": "sm",
                 "action": {
                     "type": "postback",
-                    "label": "‹ กลับรายชื่อ",
+                    "label": AdminMsg.BTN_BACK_TO_LIST,
                     "data": "action=admin_all_status",
                 },
             },
@@ -708,7 +717,7 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
             "layout": "vertical",
             "spacing": "md",
             "contents": [
-                _header_badge("ข้อมูลสมาชิก"),
+                _header_badge(AdminMsg.MEMBER_DETAIL_BADGE),
                 {"type": "text", "text": f"{full_name} ({nickname})", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
                 {"type": "text", "text": f"📞 {tel} • 📧 {email}", "size": "xs", "color": TEXT_MUTED, "wrap": True},
                 {
@@ -719,10 +728,10 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
                     "paddingAll": "12px",
                     "spacing": "xs",
                     "contents": [
-                        _kv_row("สถานะ", status_lbl, status_color, bold=True),
-                        _kv_row("รอบบิลถัดไป", due_str, TEXT_MAIN, bold=True),
-                        _kv_row("ยอดถัดไป", f"฿{next_amount:g}", PURPLE_DARK, bold=True),
-                        _kv_row("จ่ายล่าสุด", last_paid_str, TEXT_MUTED),
+                        _kv_row(MemberMsg.STATUS_LBL_STATUS, status_lbl, status_color, bold=True),
+                        _kv_row(AdminMsg.MEMBER_DETAIL_LBL_NEXT_DUE, due_str, TEXT_MAIN, bold=True),
+                        _kv_row(AdminMsg.MEMBER_DETAIL_LBL_NEXT_AMOUNT, CommonMsg.currency(next_amount), PURPLE_DARK, bold=True),
+                        _kv_row(AdminMsg.MEMBER_DETAIL_LBL_LAST_PAID, last_paid_str, TEXT_MUTED),
                     ],
                 },
                 {
@@ -730,7 +739,7 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
                     "layout": "vertical",
                     "spacing": "xs",
                     "contents": [
-                        {"type": "text", "text": "รายการล่าสุด:", "size": "xs", "weight": "bold", "color": PURPLE_DARK},
+                        {"type": "text", "text": AdminMsg.MEMBER_DETAIL_LAST_TX_HEADER, "size": "xs", "weight": "bold", "color": PURPLE_DARK},
                         {"type": "text", "text": tx_summary_text, "size": "xs", "color": TEXT_MAIN, "wrap": True},
                     ],
                 },
@@ -743,12 +752,15 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
 def create_slip_detail_flex(nickname: str, tx_data: dict, allow_admin_actions: bool = True) -> dict:
     """Compact white-purple card shown when viewing a slip image."""
     amt = tx_data.get("amount", 0)
-    disp_amt = f"{amt:g}" if isinstance(amt, float) else str(amt)
     months = tx_data.get("cnt_month", 1)
     billing = tx_data.get("billing", "-")
     status = tx_data.get("status", "pending")
     tx_id = str(tx_data.get("_id") or tx_data.get("tx_id") or "")
-    status_lbl = "✅ อนุมัติแล้ว" if status == "completed" else ("⏳ รอตรวจสอบ" if status == "pending" else "❌ ปฏิเสธ")
+    status_lbl = (
+        CommonMsg.STATUS_APPROVED
+        if status == "completed"
+        else (CommonMsg.STATUS_PENDING_FULL if status == "pending" else CommonMsg.STATUS_REJECTED)
+    )
     status_color = GREEN if status == "completed" else (AMBER if status == "pending" else RED)
 
     bubble = {
@@ -759,8 +771,8 @@ def create_slip_detail_flex(nickname: str, tx_data: dict, allow_admin_actions: b
             "layout": "vertical",
             "spacing": "sm",
             "contents": [
-                _header_badge("ข้อมูลสลิป"),
-                {"type": "text", "text": f"{nickname}", "weight": "bold", "size": "lg", "color": TEXT_MAIN},
+                _header_badge(AdminMsg.SLIP_DETAIL_BADGE),
+                {"type": "text", "text": str(nickname), "weight": "bold", "size": "lg", "color": TEXT_MAIN},
                 {
                     "type": "box",
                     "layout": "vertical",
@@ -769,10 +781,10 @@ def create_slip_detail_flex(nickname: str, tx_data: dict, allow_admin_actions: b
                     "paddingAll": "12px",
                     "spacing": "xs",
                     "contents": [
-                        _kv_row("ยอดโอน", f"฿{disp_amt}", PURPLE_DARK, bold=True),
-                        _kv_row("จำนวน", f"{months} เดือน"),
-                        _kv_row("ช่วงเดือน", str(billing)),
-                        _kv_row("สถานะ", status_lbl, status_color, bold=True),
+                        _kv_row(AdminMsg.LBL_AMOUNT, CommonMsg.currency(amt), PURPLE_DARK, bold=True),
+                        _kv_row(AdminMsg.LBL_MONTHS, CommonMsg.months_count(months)),
+                        _kv_row(AdminMsg.LBL_BILLING, str(billing)),
+                        _kv_row(MemberMsg.STATUS_LBL_STATUS, status_lbl, status_color, bold=True),
                     ],
                 },
             ],
@@ -790,13 +802,13 @@ def create_slip_detail_flex(nickname: str, tx_data: dict, allow_admin_actions: b
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
                     "height": "sm",
-                    "action": {"type": "postback", "label": "✅ รับยอด", "data": f"action=approve&txid={tx_id}"},
+                    "action": {"type": "postback", "label": AdminMsg.BTN_APPROVE, "data": f"action=approve&txid={tx_id}"},
                 },
                 {
                     "type": "button",
                     "style": "secondary",
                     "height": "sm",
-                    "action": {"type": "postback", "label": "❌ ปฏิเสธ", "data": f"action=reject&txid={tx_id}"},
+                    "action": {"type": "postback", "label": AdminMsg.BTN_REJECT, "data": f"action=reject&txid={tx_id}"},
                 },
             ],
         }
@@ -814,9 +826,8 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
 
     for item in (pending_slips or [])[:6]:
         tx_id = item.get("tx_id", "")
-        nick = item.get("nickname", "ไม่ทราบ")
+        nick = item.get("nickname", CommonMsg.UNKNOWN_NICKNAME)
         amt = item.get("amount", 0)
-        disp_amt = f"{amt:g}" if isinstance(amt, float) else str(amt)
         months = item.get("cnt_month", 1)
         billing = item.get("billing", "-")
         created_at = item.get("created_at")
@@ -830,7 +841,7 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
                 "layout": "vertical",
                 "spacing": "sm",
                 "contents": [
-                    _header_badge("⏳ สลิปรอตรวจสอบ"),
+                    _header_badge(AdminMsg.SLIP_PENDING_BADGE),
                     {"type": "text", "text": str(nick), "weight": "bold", "size": "xl", "color": TEXT_MAIN},
                     {
                         "type": "box",
@@ -840,10 +851,10 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
                         "paddingAll": "12px",
                         "spacing": "xs",
                         "contents": [
-                            _kv_row("ยอดโอน", f"฿{disp_amt}", PURPLE_DARK, bold=True),
-                            _kv_row("จำนวน", f"{months} เดือน"),
-                            _kv_row("ช่วงเดือน", str(billing)),
-                            _kv_row("เวลาส่ง", created_str, TEXT_MUTED),
+                            _kv_row(AdminMsg.LBL_AMOUNT, CommonMsg.currency(amt), PURPLE_DARK, bold=True),
+                            _kv_row(AdminMsg.LBL_MONTHS, CommonMsg.months_count(months)),
+                            _kv_row(AdminMsg.LBL_BILLING, str(billing)),
+                            _kv_row(AdminMsg.LBL_SENT_AT, created_str, TEXT_MUTED),
                         ],
                     },
                 ],
@@ -857,7 +868,7 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
                         "type": "button",
                         "style": "secondary",
                         "height": "sm",
-                        "action": {"type": "postback", "label": "🧾 เปิดดูรูปสลิป", "data": f"action=admin_view_tx_slip&txid={tx_id}"},
+                        "action": {"type": "postback", "label": AdminMsg.BTN_OPEN_SLIP_IMAGE, "data": f"action=admin_view_tx_slip&txid={tx_id}"},
                     },
                     {
                         "type": "box",
@@ -869,13 +880,13 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
                                 "style": "primary",
                                 "color": PURPLE_PRIMARY,
                                 "height": "sm",
-                                "action": {"type": "postback", "label": "✅ รับยอด", "data": f"action=approve&txid={tx_id}"},
+                                "action": {"type": "postback", "label": AdminMsg.BTN_APPROVE, "data": f"action=approve&txid={tx_id}"},
                             },
                             {
                                 "type": "button",
                                 "style": "secondary",
                                 "height": "sm",
-                                "action": {"type": "postback", "label": "❌ ปฏิเสธ", "data": f"action=reject&txid={tx_id}"},
+                                "action": {"type": "postback", "label": AdminMsg.BTN_REJECT, "data": f"action=reject&txid={tx_id}"},
                             },
                         ],
                     },
@@ -883,12 +894,11 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
             },
         })
 
-    # Member slip quick-access bubble
     members_with_slips = [m for m in (member_statuses or []) if m.get("latest_slip_id")]
     quick_rows = []
     for m in members_with_slips[:6]:
         uid = m.get("user_id", "")
-        nick = m.get("nickname") or "ไม่ทราบ"
+        nick = m.get("nickname") or CommonMsg.UNKNOWN_NICKNAME
         latest_tx = m.get("latest_tx") or {}
         billing = latest_tx.get("billing") or m.get("billing") or "-"
         quick_rows.append({
@@ -906,7 +916,7 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
         })
 
     if not quick_rows:
-        quick_rows.append({"type": "text", "text": "ยังไม่มีรูปสลิปในระบบ", "size": "xs", "color": TEXT_MUTED})
+        quick_rows.append({"type": "text", "text": AdminMsg.SLIP_CENTER_EMPTY, "size": "xs", "color": TEXT_MUTED})
 
     pending_count = len(pending_slips or [])
     bubbles.append({
@@ -917,9 +927,9 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
             "layout": "vertical",
             "spacing": "md",
             "contents": [
-                _header_badge("รายการสลิปทั้งหมด"),
-                {"type": "text", "text": f"รอตรวจสอบ {pending_count} รายการ", "weight": "bold", "size": "lg", "color": AMBER if pending_count else GREEN},
-                {"type": "text", "text": "กดที่ชื่อสมาชิกเพื่อดูสลิปล่าสุด หรือค้นหาตามเดือน", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                _header_badge(AdminMsg.SLIP_CENTER_BADGE),
+                {"type": "text", "text": CommonMsg.pending_items_count(pending_count), "weight": "bold", "size": "lg", "color": AMBER if pending_count else GREEN},
+                {"type": "text", "text": AdminMsg.SLIP_CENTER_DESC, "size": "xs", "color": TEXT_MUTED, "wrap": True},
                 {"type": "box", "layout": "vertical", "spacing": "xs", "contents": quick_rows},
             ],
         },
@@ -933,13 +943,17 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
                     "height": "sm",
-                    "action": _oa_prefill_action("🔍 ค้นหาสลิปตามเดือน", "#ดูสลิป [ชื่อเล่น] ม.ค. 69", "action=admin_view_slip_prompt"),
+                    "action": _oa_prefill_action(
+                        AdminMsg.BTN_SEARCH_SLIP_BY_MONTH,
+                        AdminMsg.SLIP_PREFILL_TEMPLATE,
+                        "action=admin_view_slip_prompt",
+                    ),
                 },
                 {
                     "type": "button",
                     "style": "secondary",
                     "height": "sm",
-                    "action": {"type": "postback", "label": "👥 ดูรายชื่อสมาชิก", "data": "action=admin_all_status"},
+                    "action": {"type": "postback", "label": AdminMsg.BTN_VIEW_MEMBERS, "data": "action=admin_all_status"},
                 },
             ],
         },
@@ -959,8 +973,8 @@ def create_delete_confirm_flex(nickname, user_id):
             "type": "box",
             "layout": "vertical",
             "contents": [
-                {"type": "text", "text": "⚠️ ยืนยันการลบข้อมูล", "weight": "bold", "color": RED, "size": "lg"},
-                {"type": "text", "text": f"ต้องการลบประวัติของ '{nickname}' ใช่หรือไม่?", "wrap": True, "margin": "md", "size": "sm", "color": TEXT_MAIN},
+                {"type": "text", "text": AdminMsg.DELETE_CONFIRM_TITLE, "weight": "bold", "color": RED, "size": "lg"},
+                {"type": "text", "text": AdminMsg.delete_confirm_question(nickname), "wrap": True, "margin": "md", "size": "sm", "color": TEXT_MAIN},
                 {"type": "separator", "margin": "lg"},
                 {
                     "type": "box",
@@ -971,8 +985,8 @@ def create_delete_confirm_flex(nickname, user_id):
                     "paddingAll": "12px",
                     "spacing": "xs",
                     "contents": [
-                        {"type": "text", "text": "เลือกวิธีลบ:", "weight": "bold", "size": "sm", "color": PURPLE_DARK},
-                        {"type": "text", "text": "• ซ่อนประวัติ = ซ่อนรายการ (กู้คืนได้)\n• ลบถาวร = ลบข้อมูลและรูปสลิปถาวร", "wrap": True, "size": "xs", "color": TEXT_MUTED},
+                        {"type": "text", "text": AdminMsg.DELETE_CHOOSE_METHOD, "weight": "bold", "size": "sm", "color": PURPLE_DARK},
+                        {"type": "text", "text": AdminMsg.DELETE_METHOD_DESC, "wrap": True, "size": "xs", "color": TEXT_MUTED},
                     ],
                 },
             ],
@@ -986,18 +1000,18 @@ def create_delete_confirm_flex(nickname, user_id):
                     "type": "button",
                     "style": "primary",
                     "color": AMBER,
-                    "action": {"type": "postback", "label": "🗂️ ซ่อนประวัติ (กู้คืนได้)", "data": f"action=confirm_soft_delete&target_uid={user_id}"},
+                    "action": {"type": "postback", "label": AdminMsg.BTN_SOFT_DELETE, "data": f"action=confirm_soft_delete&target_uid={user_id}"},
                 },
                 {
                     "type": "button",
                     "style": "primary",
                     "color": RED,
-                    "action": {"type": "postback", "label": "🗑️ ลบถาวร (กู้คืนไม่ได้)", "data": f"action=confirm_hard_delete&target_uid={user_id}"},
+                    "action": {"type": "postback", "label": AdminMsg.BTN_HARD_DELETE, "data": f"action=confirm_hard_delete&target_uid={user_id}"},
                 },
                 {
                     "type": "button",
                     "style": "secondary",
-                    "action": {"type": "postback", "label": "❌ ยกเลิก", "data": "action=cancel_delete"},
+                    "action": {"type": "postback", "label": CommonMsg.BTN_CANCEL, "data": "action=cancel_delete"},
                 },
             ],
         },
@@ -1011,11 +1025,11 @@ def create_delete_confirm_flex(nickname, user_id):
 def create_members_list_text(members):
     """สร้างข้อความแสดงรายชื่อสมาชิกทั้งหมด"""
     if not members:
-        return "📋 ยังไม่มีสมาชิกลงทะเบียน"
+        return AdminMsg.MEMBERS_LIST_EMPTY
 
-    lines = [f"📋 รายชื่อสมาชิกทั้งหมด ({len(members)} คน)\n"]
+    lines = [AdminMsg.members_list_header(len(members))]
     for i, m in enumerate(members, 1):
-        nickname = m.get("nickname", "ไม่ทราบ")
+        nickname = m.get("nickname", CommonMsg.UNKNOWN_NICKNAME)
         first_name = m.get("first_name", "")
         last_name = m.get("last_name", "")
         email = m.get("email", "-")
@@ -1028,7 +1042,7 @@ def create_members_list_text(members):
 def create_user_transactions_text(transactions, user_nickname):
     """สร้างข้อความแสดงรายการ Transaction ของ User"""
     if not transactions:
-        return f"📋 พี่{user_nickname}ยังไม่มีรายการชำระเงินค่ะ"
+        return MemberMsg.tx_list_empty(user_nickname)
 
     paid = []
     pending = []
@@ -1039,7 +1053,7 @@ def create_user_transactions_text(transactions, user_nickname):
         amount = tx.get("amount", 0)
         months = tx.get("cnt_month", 0)
         display_amount = f"{amount:g}" if isinstance(amount, float) else str(amount)
-        entry = f"  💰 ฿{display_amount} ({months} เดือน) - {billing}"
+        entry = MemberMsg.tx_list_entry(display_amount, months, billing)
 
         if status == "completed":
             paid.append(entry)
@@ -1048,15 +1062,15 @@ def create_user_transactions_text(transactions, user_nickname):
         else:
             pending.append(entry)
 
-    lines = [f"📋 รายการของพี่{user_nickname}\n"]
+    lines = [MemberMsg.tx_list_header(user_nickname)]
     if paid:
-        lines.append("✅ จ่ายแล้ว:")
+        lines.append(MemberMsg.TX_LIST_PAID_HEADER)
         lines.extend(paid)
     if pending:
-        lines.append("\n⏳ รอตรวจสอบ:")
+        lines.append(MemberMsg.TX_LIST_PENDING_HEADER)
         lines.extend(pending)
     if not paid and not pending:
-        lines.append("ยังไม่มีรายการที่ผ่านการอนุมัติค่ะ")
+        lines.append(MemberMsg.TX_LIST_NO_APPROVED)
 
     return "\n".join(lines)
 
@@ -1064,36 +1078,36 @@ def create_user_transactions_text(transactions, user_nickname):
 def create_admin_status_text(member_statuses):
     """สร้างข้อความสถานะสมาชิกทั้งหมดสำหรับ Admin"""
     if not member_statuses:
-        return "📊 ยังไม่มีข้อมูลสมาชิก"
+        return AdminMsg.STATUS_TEXT_EMPTY
 
-    lines = [f"📊 สถานะสมาชิกทั้งหมด ({len(member_statuses)} คน)\n"]
+    lines = [AdminMsg.status_text_header(len(member_statuses))]
     overdue_list = []
     normal_list = []
 
     for m in member_statuses:
-        nickname = m.get("nickname", "ไม่ทราบ")
+        nickname = m.get("nickname", CommonMsg.UNKNOWN_NICKNAME)
         first_name = m.get("first_name", "")
         last_paid = m.get("last_paid_date")
         next_due = m.get("next_due_date")
         is_overdue = m.get("is_overdue", False)
 
-        last_paid_str = last_paid.strftime("%d/%m/%Y") if last_paid else "ยังไม่เคยจ่าย"
-        next_due_str = get_thai_month_year(next_due) if next_due else "ยังไม่มีข้อมูล"
+        last_paid_str = last_paid.strftime("%d/%m/%Y") if last_paid else AdminMsg.MEMBER_DETAIL_NEVER_PAID
+        next_due_str = get_thai_month_year(next_due) if next_due else CommonMsg.NO_DATA_TEXT
 
-        entry = f"👤 {first_name} ({nickname})\n   💵 จ่ายล่าสุด: {last_paid_str}\n   📅 บิลถัดไป: 13 {next_due_str}"
+        entry = f"👤 {first_name} ({nickname})\n   💵 {AdminMsg.MEMBER_DETAIL_LBL_LAST_PAID}: {last_paid_str}\n   📅 {AdminMsg.MEMBER_DETAIL_LBL_NEXT_DUE}: 13 {next_due_str}"
         if is_overdue:
-            entry += "\n   🔴 ค้างชำระ!"
+            entry += f"\n   {CommonMsg.STATUS_OVERDUE}"
             overdue_list.append(entry)
         else:
-            entry += "\n   🟢 ปกติ"
+            entry += f"\n   {CommonMsg.STATUS_NORMAL}"
             normal_list.append(entry)
 
     if overdue_list:
-        lines.append("⚠️ ค้างชำระ:")
+        lines.append(AdminMsg.STATUS_TEXT_OVERDUE_SECTION)
         lines.extend(overdue_list)
         lines.append("")
     if normal_list:
-        lines.append("✅ ปกติ:")
+        lines.append(AdminMsg.STATUS_TEXT_NORMAL_SECTION)
         lines.extend(normal_list)
 
     return "\n".join(lines)

@@ -1,4 +1,5 @@
 from linebot.models import TextSendMessage
+from app.messages import MemberMsg
 from app.modules.line_api import line_bot_api
 from app.setup.database import (
     get_user,
@@ -11,8 +12,6 @@ from app.utils.date_time import (
     calculate_next_bill_date,
     THAI_MONTHS,
 )
-from app.messages.no_param import REJECT_PUSH_MSG
-from app.messages.with_param import admin_push_approved
 
 
 def approve_payment_transaction(tx_data: dict, tx_id: str) -> str:
@@ -36,7 +35,7 @@ def approve_payment_transaction(tx_data: dict, tx_id: str) -> str:
 
     try:
         line_bot_api.push_message(
-            user_id, TextSendMessage(text=admin_push_approved(thai_date_str))
+            user_id, TextSendMessage(text=MemberMsg.payment_approved_push(thai_date_str))
         )
     except Exception as exc:
         print(f"Push approve notify error (non-critical): {exc}")
@@ -49,7 +48,7 @@ def reject_payment_transaction(tx_data: dict, tx_id: str) -> None:
     reject_transaction(tx_id)
     try:
         line_bot_api.push_message(
-            tx_data["uid"], TextSendMessage(text=REJECT_PUSH_MSG)
+            tx_data["uid"], TextSendMessage(text=MemberMsg.PAYMENT_REJECTED_PUSH)
         )
     except Exception as exc:
         print(f"Push reject notify error (non-critical): {exc}")

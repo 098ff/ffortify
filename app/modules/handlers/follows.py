@@ -1,4 +1,5 @@
 from linebot.models import FollowEvent, FlexSendMessage
+from app.messages import OnboardingMsg
 from app.modules.line_api import line_bot_api, handler
 from app.setup.config import Config
 from app.setup.database import check_is_registered
@@ -12,7 +13,7 @@ def handle_follow(event):
     line_bot_api.reply_message(
         event.reply_token,
         FlexSendMessage(
-            alt_text="สวัสดีค่า น้องฝอยพร้อมให้บริการ!",
+            alt_text=OnboardingMsg.WELCOME_ALT_TEXT,
             contents=create_welcome_register_flex(),
         ),
     )

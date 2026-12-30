@@ -15,14 +15,7 @@ from app.modules.handlers import follows, messages, postbacks
 from app.modules import rich_menu, scheduler
 from app.setup import database
 from app.ui import flex_messages
-from app.messages.no_param import (
-    UNREGISTERED_TAP_ALREADY_REGISTERED,
-    SLIP_SUBMISSION_PENDING_EXISTS,
-    SLIP_SUBMISSION_SUCCESS,
-    REGISTRATION_ERROR_INVALID_PHONE,
-    REGISTRATION_ERROR_INVALID_EMAIL,
-    MONTHLY_REMINDER_MSG,
-)
+from app.messages import MemberMsg, OnboardingMsg, SchedulerMsg, ValidationMsg
 
 
 def _make_text_event(user_id, text, reply_token="reply_tok", source_type="user"):
@@ -82,7 +75,7 @@ class TestFollowAndRegistrationFlows(unittest.TestCase):
         )
         messages.handle_text_message(bad_phone_event)
         self.assertIn(
-            REGISTRATION_ERROR_INVALID_PHONE,
+            ValidationMsg.REGIS_INVALID_PHONE,
             mock_api.reply_message.call_args[0][1].text,
         )
 
@@ -92,7 +85,7 @@ class TestFollowAndRegistrationFlows(unittest.TestCase):
         )
         messages.handle_text_message(bad_email_event)
         self.assertIn(
-            REGISTRATION_ERROR_INVALID_EMAIL,
+            ValidationMsg.REGIS_INVALID_EMAIL,
             mock_api.reply_message.call_args[0][1].text,
         )
 
@@ -118,7 +111,7 @@ class TestUnregisteredAndPostbackFlows(unittest.TestCase):
         mock_link_member.assert_called_once_with("U_REG")
         self.assertEqual(
             mock_api.reply_message.call_args[0][1].text,
-            UNREGISTERED_TAP_ALREADY_REGISTERED,
+            OnboardingMsg.ALREADY_REGISTERED,
         )
 
 
@@ -134,7 +127,7 @@ class TestPaymentAndAdminFlows(unittest.TestCase):
         messages.handle_text_message(event)
         self.assertEqual(
             mock_api.reply_message.call_args[0][1].text,
-            SLIP_SUBMISSION_PENDING_EXISTS,
+            ValidationMsg.SLIP_PENDING_EXISTS,
         )
 
     @patch("app.modules.handlers.messages.users_col")
@@ -162,7 +155,7 @@ class TestPaymentAndAdminFlows(unittest.TestCase):
         mock_create_tx.assert_called_once()
         mock_api.push_message.assert_called_once()
         mock_users_col.update_one.assert_called_once()
-        self.assertEqual(mock_api.reply_message.call_args[0][1].text, SLIP_SUBMISSION_SUCCESS)
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, MemberMsg.PAY_SUBMISSION_SUCCESS)
 
     @patch("app.modules.payment_service.complete_transaction")
     @patch("app.modules.payment_service.update_user_payment")
@@ -206,7 +199,7 @@ class TestSchedulerFlows(unittest.TestCase):
     def test_monthly_reminder_uses_central_message(self, mock_api):
         scheduler.monthly_reminder()
         mock_api.push_message.assert_called_once()
-        self.assertEqual(mock_api.push_message.call_args[0][1].text, MONTHLY_REMINDER_MSG)
+        self.assertEqual(mock_api.push_message.call_args[0][1].text, SchedulerMsg.MONTHLY_REMINDER)
 
 
 class TestFlexAndAdminTwoButtonFlows(unittest.TestCase):
