@@ -215,11 +215,29 @@ class TestPaymentAndAdminFlows(_ResetGuardMixin, unittest.TestCase):
 
 
 class TestSchedulerFlows(unittest.TestCase):
+    @patch("app.modules.scheduler.Config.LINE_BOT_BASIC_ID", None)
     @patch("app.modules.scheduler.line_bot_api")
     def test_monthly_reminder_uses_central_message(self, mock_api):
         scheduler.monthly_reminder()
         mock_api.push_message.assert_called_once()
         self.assertEqual(mock_api.push_message.call_args[0][1].text, SchedulerMsg.MONTHLY_REMINDER)
+
+    @patch("app.modules.scheduler.Config.LINE_BOT_BASIC_ID", "[REDACTED_BOT_ID]")
+    @patch("app.modules.scheduler.line_bot_api")
+    def test_monthly_reminder_sends_flex_with_dm_button_when_basic_id_set(self, mock_api):
+        scheduler.monthly_reminder()
+        msg = mock_api.push_message.call_args[0][1]
+        self.assertIsInstance(msg, FlexSendMessage)
+        self.assertEqual(msg.contents.footer.contents[0].action.uri, "https://line.me/R/ti/p/[REDACTED_BOT_ID]")
+
+    @patch("app.modules.scheduler.get_all_registered_users", return_value=[{"nickname": "ชาย", "next_due_date": datetime(2020, 1, 13)}])
+    @patch("app.modules.scheduler.Config.LINE_BOT_BASIC_ID", "[REDACTED_BOT_ID]")
+    @patch("app.modules.scheduler.line_bot_api")
+    def test_month_end_check_sends_overdue_flex_with_dm_button(self, mock_api, mock_users):
+        scheduler.month_end_check()
+        msg = mock_api.push_message.call_args[0][1]
+        self.assertIsInstance(msg, FlexSendMessage)
+        self.assertEqual(msg.contents.footer.contents[0].action.uri, "https://line.me/R/ti/p/[REDACTED_BOT_ID]")
 
 
 class TestFlexAndAdminTwoButtonFlows(_ResetGuardMixin, unittest.TestCase):
@@ -412,6 +430,67 @@ class TestPerfLoadingAndRequestGuard(_ResetGuardMixin, unittest.TestCase):
         self.assertTrue(statuses[0]["has_pending"])
         self.assertEqual(statuses[0]["latest_slip_id"], "s2")
         self.assertEqual(statuses[0]["billing"], "พ.ย. 69")
+
+    @patch("app.modules.handlers.postbacks.hard_delete_transactions")
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_delete_confirm_rejects_expired_card(self, mock_api, mock_hard_del):
+        event = _make_postback_event("U_ADMIN", "action=confirm_hard_delete&target_uid=U_1&exp=1000&cid=cid1")
+        postbacks.handle_postback(event)
+        mock_hard_del.assert_not_called()
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.DELETE_EXPIRED_REPLY)
+
+    @patch("app.modules.handlers.postbacks.hard_delete_transactions")
+    @patch("app.modules.handlers.postbacks.line_bot_api")
+    def test_delete_confirm_single_use_invalidated_after_cancel(self, mock_api, mock_hard_del):
+        cancel_event = _make_postback_event("U_ADMIN", "action=cancel_delete&cid=cid_once")
+        postbacks.handle_postback(cancel_event)
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.CANCEL_DELETE_REPLY)
+
+        mock_api.reset_mock()
+        # Simulate pressing Hard Delete on the SAME already-canceled confirmation card
+        import time
+        future_exp = int(time.time()) + 500
+        hard_event = _make_postback_event(
+            "U_ADMIN",
+            f"action=confirm_hard_delete&target_uid=U_1&exp={future_exp}&cid=cid_once",
+        )
+        postbacks.handle_postback(hard_event)
+        mock_hard_del.assert_not_called()
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.DELETE_ALREADY_CONSUMED_REPLY)
+
+    def test_summary_box_colors_change_only_when_nonzero(self):
+        zero_flex = flex_messages.create_admin_members_flex([
+            {"user_id": "U_1", "first_name": "เอ", "nickname": "เอ", "is_overdue": False, "has_pending": False, "next_due_date": datetime(2027, 2, 13)}
+        ])
+        stat_boxes_zero = zero_flex["body"]["contents"][1]["contents"]
+        self.assertEqual(stat_boxes_zero[1]["backgroundColor"], flex_messages.SOFT_BG)
+        self.assertEqual(stat_boxes_zero[2]["backgroundColor"], flex_messages.SOFT_BG)
+
+        alert_flex = flex_messages.create_admin_members_flex([
+            {"user_id": "U_1", "first_name": "เอ", "nickname": "เอ", "is_overdue": True, "has_pending": True, "next_due_date": datetime(2026, 12, 13)}
+        ])
+        stat_boxes_alert = alert_flex["body"]["contents"][1]["contents"]
+        self.assertEqual(stat_boxes_alert[1]["backgroundColor"], flex_messages.RED_SOFT_BG)
+        self.assertEqual(stat_boxes_alert[2]["backgroundColor"], flex_messages.AMBER_SOFT_BG)
+
+    def test_member_detail_splits_contact_lines_without_dot_clutter(self):
+        detail = flex_messages.create_admin_member_detail_flex({
+            "user_id": "U_1",
+            "first_name": "สมชาย",
+            "last_name": "ใจดี",
+            "nickname": "ชาย",
+            "tel_number": "0800000000",
+            "email": "long.email@example.com",
+            "next_due_date": datetime(2026, 12, 13),
+            "next_amount": 41.5,
+            "is_overdue": False,
+            "has_pending": False,
+            "latest_tx": {"_id": "tx1", "amount": 83.0, "cnt_month": 2, "billing": "ธ.ค. 69 - ม.ค. 70", "status": "completed"},
+            "latest_slip_id": "s1",
+        })
+        contact_box = detail["body"]["contents"][2]
+        self.assertEqual(contact_box["contents"][0]["text"], "📞 0800000000")
+        self.assertEqual(contact_box["contents"][1]["text"], "📧 long.email@example.com")
 
 
 if __name__ == "__main__":

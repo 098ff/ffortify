@@ -53,7 +53,10 @@ class AdminMsg:
     DELETE_CONFIRM_ALT_TEXT = "ยืนยันการลบข้อมูล"
     DELETE_CHOOSE_METHOD = "เลือกวิธีลบ:"
     DELETE_METHOD_DESC = "• ซ่อนประวัติ = ซ่อนรายการ (กู้คืนได้)\n• ลบถาวร = ลบข้อมูลและรูปสลิปถาวร"
+    DELETE_EXPIRY_NOTE = "คำขอยืนยันนี้มีอายุ 10 นาทีเพื่อความปลอดภัยนะคะ"
     CANCEL_DELETE_REPLY = "✅ ยกเลิกการลบข้อมูลเรียบร้อยค่ะ"
+    DELETE_EXPIRED_REPLY = "⌛ หน้าต่างยืนยันนี้หมดอายุแล้วนะคะ กรุณากดทำรายการใหม่อีกครั้งค่ะ"
+    DELETE_ALREADY_CONSUMED_REPLY = "⚠️ รายการยืนยันนี้ถูกดำเนินการไปแล้วนะคะ"
 
     # Legacy text prompts & list builders
     MEMBERS_LIST_EMPTY = "📋 ยังไม่มีสมาชิกลงทะเบียน"
@@ -117,7 +120,7 @@ class AdminMsg:
 
     @staticmethod
     def member_row_subtitle(due_str: str, monthly_price: float) -> str:
-        return f"รอบถัดไป: {due_str} • ฿{monthly_price:g}"
+        return f"รอบถัดไป: {due_str} (฿{monthly_price:g})"
 
     @staticmethod
     def slip_detail_alt_text(nickname: str) -> str:

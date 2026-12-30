@@ -1,5 +1,7 @@
+import time
+import uuid
 from urllib.parse import quote
-from app.messages import AdminMsg, CommonMsg, MemberMsg, OnboardingMsg
+from app.messages import AdminMsg, CommonMsg, MemberMsg, OnboardingMsg, SchedulerMsg
 from app.setup.config import Config
 from app.utils.date_time import get_thai_month_year
 
@@ -13,8 +15,11 @@ TEXT_MAIN = "#1F1B2E"
 TEXT_MUTED = "#6B7280"
 BORDER_SOFT = "#E9E2F5"
 GREEN = "#059669"
+GREEN_SOFT_BG = "#ECFDF5"
 RED = "#DC2626"
+RED_SOFT_BG = "#FEF2F2"
 AMBER = "#D97706"
+AMBER_SOFT_BG = "#FFFBEB"
 
 
 def _oa_prefill_action(label: str, prefill_text: str, fallback_data: str) -> dict:
@@ -32,6 +37,24 @@ def _oa_prefill_action(label: str, prefill_text: str, fallback_data: str) -> dic
         "type": "postback",
         "label": label,
         "data": fallback_data,
+    }
+
+
+def _oa_chat_action(label: str) -> dict:
+    """Create a LINE deep-link URI to jump straight to 1-on-1 chat with the bot."""
+    bot_id = (Config.LINE_BOT_BASIC_ID or "").strip()
+    if bot_id:
+        if not bot_id.startswith("@"):
+            bot_id = f"@{bot_id}"
+        return {
+            "type": "uri",
+            "label": label,
+            "uri": f"https://line.me/R/ti/p/{bot_id}",
+        }
+    return {
+        "type": "postback",
+        "label": label,
+        "data": "action=start_payment",
     }
 
 
@@ -566,22 +589,22 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                             {
                                 "type": "box",
                                 "layout": "vertical",
-                                "backgroundColor": SOFT_BG,
+                                "backgroundColor": RED_SOFT_BG if overdue_cnt else SOFT_BG,
                                 "cornerRadius": "md",
                                 "paddingAll": "8px",
                                 "contents": [
-                                    {"type": "text", "text": AdminMsg.STAT_OVERDUE, "size": "xxs", "color": TEXT_MUTED, "align": "center"},
+                                    {"type": "text", "text": AdminMsg.STAT_OVERDUE, "size": "xxs", "color": RED if overdue_cnt else TEXT_MUTED, "align": "center"},
                                     {"type": "text", "text": CommonMsg.people_count(overdue_cnt), "size": "sm", "weight": "bold", "color": RED if overdue_cnt else TEXT_MAIN, "align": "center"},
                                 ],
                             },
                             {
                                 "type": "box",
                                 "layout": "vertical",
-                                "backgroundColor": SOFT_BG,
+                                "backgroundColor": AMBER_SOFT_BG if pending_cnt else SOFT_BG,
                                 "cornerRadius": "md",
                                 "paddingAll": "8px",
                                 "contents": [
-                                    {"type": "text", "text": AdminMsg.STAT_PENDING, "size": "xxs", "color": TEXT_MUTED, "align": "center"},
+                                    {"type": "text", "text": AdminMsg.STAT_PENDING, "size": "xxs", "color": AMBER if pending_cnt else TEXT_MUTED, "align": "center"},
                                     {"type": "text", "text": CommonMsg.people_count(pending_cnt), "size": "sm", "weight": "bold", "color": AMBER if pending_cnt else TEXT_MAIN, "align": "center"},
                                 ],
                             },
@@ -628,7 +651,6 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
     latest_tx = member_info.get("latest_tx")
     latest_slip_id = member_info.get("latest_slip_id")
 
-    tx_summary_text = AdminMsg.MEMBER_DETAIL_NO_TX
     if latest_tx:
         amt = latest_tx.get("amount", 0)
         months = latest_tx.get("cnt_month", 1)
@@ -639,10 +661,34 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
             if tx_status == "completed"
             else (CommonMsg.STATUS_PENDING_FULL if tx_status == "pending" else CommonMsg.STATUS_REJECTED)
         )
-        tx_summary_text = (
-            f"{CommonMsg.currency(amt)} ({CommonMsg.months_count(months)}) • {billing}\n"
-            f"{MemberMsg.STATUS_LBL_STATUS}: {tx_badge}"
-        )
+        tx_color = GREEN if tx_status == "completed" else (AMBER if tx_status == "pending" else RED)
+        latest_tx_block = {
+            "type": "box",
+            "layout": "vertical",
+            "backgroundColor": SOFT_BG,
+            "cornerRadius": "lg",
+            "paddingAll": "12px",
+            "spacing": "xs",
+            "contents": [
+                {"type": "text", "text": AdminMsg.MEMBER_DETAIL_LAST_TX_HEADER, "size": "xs", "weight": "bold", "color": PURPLE_DARK},
+                _kv_row(AdminMsg.LBL_AMOUNT, f"{CommonMsg.currency(amt)} ({CommonMsg.months_count(months)})", TEXT_MAIN, bold=True),
+                _kv_row(AdminMsg.LBL_BILLING, str(billing)),
+                _kv_row(MemberMsg.STATUS_LBL_STATUS, tx_badge, tx_color, bold=True),
+            ],
+        }
+    else:
+        latest_tx_block = {
+            "type": "box",
+            "layout": "vertical",
+            "backgroundColor": SOFT_BG,
+            "cornerRadius": "lg",
+            "paddingAll": "12px",
+            "spacing": "xs",
+            "contents": [
+                {"type": "text", "text": AdminMsg.MEMBER_DETAIL_LAST_TX_HEADER, "size": "xs", "weight": "bold", "color": PURPLE_DARK},
+                {"type": "text", "text": AdminMsg.MEMBER_DETAIL_NO_TX, "size": "xs", "color": TEXT_MUTED},
+            ],
+        }
 
     footer_contents = []
     if latest_tx and latest_tx.get("status") == "pending":
@@ -719,7 +765,15 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
             "contents": [
                 _header_badge(AdminMsg.MEMBER_DETAIL_BADGE),
                 {"type": "text", "text": f"{full_name} ({nickname})", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
-                {"type": "text", "text": f"📞 {tel} • 📧 {email}", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                {
+                    "type": "box",
+                    "layout": "vertical",
+                    "spacing": "xs",
+                    "contents": [
+                        {"type": "text", "text": f"📞 {tel}", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                        {"type": "text", "text": f"📧 {email}", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                    ],
+                },
                 {
                     "type": "box",
                     "layout": "vertical",
@@ -734,15 +788,7 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
                         _kv_row(AdminMsg.MEMBER_DETAIL_LBL_LAST_PAID, last_paid_str, TEXT_MUTED),
                     ],
                 },
-                {
-                    "type": "box",
-                    "layout": "vertical",
-                    "spacing": "xs",
-                    "contents": [
-                        {"type": "text", "text": AdminMsg.MEMBER_DETAIL_LAST_TX_HEADER, "size": "xs", "weight": "bold", "color": PURPLE_DARK},
-                        {"type": "text", "text": tx_summary_text, "size": "xs", "color": TEXT_MAIN, "wrap": True},
-                    ],
-                },
+                latest_tx_block,
             ],
         },
         "footer": {"type": "box", "layout": "vertical", "spacing": "sm", "contents": footer_contents},
@@ -928,7 +974,22 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
             "spacing": "md",
             "contents": [
                 _header_badge(AdminMsg.SLIP_CENTER_BADGE),
-                {"type": "text", "text": CommonMsg.pending_items_count(pending_count), "weight": "bold", "size": "lg", "color": AMBER if pending_count else GREEN},
+                {
+                    "type": "box",
+                    "layout": "vertical",
+                    "backgroundColor": AMBER_SOFT_BG if pending_count else SOFT_BG,
+                    "cornerRadius": "md",
+                    "paddingAll": "10px",
+                    "contents": [
+                        {
+                            "type": "text",
+                            "text": CommonMsg.pending_items_count(pending_count),
+                            "weight": "bold",
+                            "size": "md",
+                            "color": AMBER if pending_count else GREEN,
+                        }
+                    ],
+                },
                 {"type": "text", "text": AdminMsg.SLIP_CENTER_DESC, "size": "xs", "color": TEXT_MUTED, "wrap": True},
                 {"type": "box", "layout": "vertical", "spacing": "xs", "contents": quick_rows},
             ],
@@ -964,8 +1025,10 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
     return {"type": "carousel", "contents": bubbles}
 
 
-def create_delete_confirm_flex(nickname, user_id):
-    """สร้าง Flex Message ยืนยันการลบข้อมูล (ขาว-ม่วง คลีนๆ)"""
+def create_delete_confirm_flex(nickname, user_id, ttl_seconds: int = 600):
+    """สร้าง Flex Message ยืนยันการลบข้อมูล (มีอายุ 10 นาที และกดซ้ำไม่ได้)"""
+    exp_ts = int(time.time()) + ttl_seconds
+    cid = uuid.uuid4().hex[:8]
     return {
         "type": "bubble",
         "styles": {"body": {"backgroundColor": WHITE}, "footer": {"backgroundColor": WHITE, "separator": True}},
@@ -987,6 +1050,7 @@ def create_delete_confirm_flex(nickname, user_id):
                     "contents": [
                         {"type": "text", "text": AdminMsg.DELETE_CHOOSE_METHOD, "weight": "bold", "size": "sm", "color": PURPLE_DARK},
                         {"type": "text", "text": AdminMsg.DELETE_METHOD_DESC, "wrap": True, "size": "xs", "color": TEXT_MUTED},
+                        {"type": "text", "text": AdminMsg.DELETE_EXPIRY_NOTE, "wrap": True, "size": "xxs", "color": TEXT_MUTED, "margin": "xs"},
                     ],
                 },
             ],
@@ -1000,19 +1064,110 @@ def create_delete_confirm_flex(nickname, user_id):
                     "type": "button",
                     "style": "primary",
                     "color": AMBER,
-                    "action": {"type": "postback", "label": AdminMsg.BTN_SOFT_DELETE, "data": f"action=confirm_soft_delete&target_uid={user_id}"},
+                    "action": {
+                        "type": "postback",
+                        "label": AdminMsg.BTN_SOFT_DELETE,
+                        "data": f"action=confirm_soft_delete&target_uid={user_id}&exp={exp_ts}&cid={cid}",
+                    },
                 },
                 {
                     "type": "button",
                     "style": "primary",
                     "color": RED,
-                    "action": {"type": "postback", "label": AdminMsg.BTN_HARD_DELETE, "data": f"action=confirm_hard_delete&target_uid={user_id}"},
+                    "action": {
+                        "type": "postback",
+                        "label": AdminMsg.BTN_HARD_DELETE,
+                        "data": f"action=confirm_hard_delete&target_uid={user_id}&exp={exp_ts}&cid={cid}",
+                    },
                 },
                 {
                     "type": "button",
                     "style": "secondary",
-                    "action": {"type": "postback", "label": CommonMsg.BTN_CANCEL, "data": "action=cancel_delete"},
+                    "action": {
+                        "type": "postback",
+                        "label": CommonMsg.BTN_CANCEL,
+                        "data": f"action=cancel_delete&cid={cid}",
+                    },
                 },
+            ],
+        },
+    }
+
+
+# ============================================================
+# GROUP SCHEDULER FLEX MESSAGES
+# ============================================================
+
+def create_group_reminder_flex() -> dict:
+    """Clean compact group reminder card with button jumping to 1-on-1 bot chat."""
+    return {
+        "type": "bubble",
+        "styles": {"body": {"backgroundColor": WHITE}, "footer": {"backgroundColor": WHITE, "separator": True}},
+        "body": {
+            "type": "box",
+            "layout": "vertical",
+            "spacing": "sm",
+            "contents": [
+                _header_badge(SchedulerMsg.REMINDER_BADGE),
+                {"type": "text", "text": SchedulerMsg.REMINDER_TITLE, "weight": "bold", "size": "lg", "color": TEXT_MAIN},
+                {"type": "text", "text": SchedulerMsg.REMINDER_DESC, "size": "xs", "color": TEXT_MUTED, "wrap": True},
+            ],
+        },
+        "footer": {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+                {
+                    "type": "button",
+                    "style": "primary",
+                    "color": PURPLE_PRIMARY,
+                    "height": "sm",
+                    "action": _oa_chat_action(SchedulerMsg.BTN_OPEN_BOT_CHAT),
+                }
+            ],
+        },
+    }
+
+
+def create_group_overdue_flex(unpaid_names: list) -> dict:
+    """Clean group month-end overdue alert card with button jumping to 1-on-1 bot chat."""
+    name_rows = [
+        {"type": "text", "text": f"• {name}", "size": "sm", "weight": "bold", "color": RED, "wrap": True}
+        for name in (unpaid_names or [])
+    ]
+    return {
+        "type": "bubble",
+        "styles": {"body": {"backgroundColor": WHITE}, "footer": {"backgroundColor": WHITE, "separator": True}},
+        "body": {
+            "type": "box",
+            "layout": "vertical",
+            "spacing": "sm",
+            "contents": [
+                _header_badge(SchedulerMsg.OVERDUE_BADGE),
+                {"type": "text", "text": SchedulerMsg.OVERDUE_TITLE, "weight": "bold", "size": "lg", "color": RED},
+                {"type": "text", "text": SchedulerMsg.OVERDUE_DESC, "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                {
+                    "type": "box",
+                    "layout": "vertical",
+                    "backgroundColor": RED_SOFT_BG,
+                    "cornerRadius": "lg",
+                    "paddingAll": "10px",
+                    "spacing": "xs",
+                    "contents": name_rows or [{"type": "text", "text": "-", "size": "xs", "color": TEXT_MUTED}],
+                },
+            ],
+        },
+        "footer": {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+                {
+                    "type": "button",
+                    "style": "primary",
+                    "color": PURPLE_PRIMARY,
+                    "height": "sm",
+                    "action": _oa_chat_action(SchedulerMsg.BTN_OPEN_BOT_CHAT),
+                }
             ],
         },
     }

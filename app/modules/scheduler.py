@@ -1,9 +1,10 @@
 from apscheduler.schedulers.background import BackgroundScheduler
-from linebot.models import TextSendMessage
+from linebot.models import FlexSendMessage, TextSendMessage
 from app.messages import CommonMsg, SchedulerMsg
 from app.modules.line_api import line_bot_api
 from app.setup.database import get_all_registered_users, cleanup_expired_slips
 from app.setup.config import Config
+from app.ui.flex_messages import create_group_overdue_flex, create_group_reminder_flex
 from app.utils.date_time import get_thai_time
 
 scheduler = BackgroundScheduler(timezone="Asia/Bangkok")
@@ -14,10 +15,15 @@ def monthly_reminder():
         return
 
     try:
-        line_bot_api.push_message(
-            Config.GROUP_ID_TO_ALERT,
-            TextSendMessage(text=SchedulerMsg.MONTHLY_REMINDER)
-        )
+        if Config.LINE_BOT_BASIC_ID:
+            msg = FlexSendMessage(
+                alt_text=SchedulerMsg.REMINDER_ALT_TEXT,
+                contents=create_group_reminder_flex(),
+            )
+        else:
+            msg = TextSendMessage(text=SchedulerMsg.MONTHLY_REMINDER)
+
+        line_bot_api.push_message(Config.GROUP_ID_TO_ALERT, msg)
         print("Reminder sent.")
     except Exception as e:
         print(f"Reminder Error: {e}")
@@ -36,11 +42,15 @@ def month_end_check():
 
     if unpaid_users:
         try:
-            msg = SchedulerMsg.month_end_overdue(unpaid_users)
-            line_bot_api.push_message(
-                Config.GROUP_ID_TO_ALERT,
-                TextSendMessage(text=msg)
-            )
+            if Config.LINE_BOT_BASIC_ID:
+                msg = FlexSendMessage(
+                    alt_text=SchedulerMsg.OVERDUE_ALT_TEXT,
+                    contents=create_group_overdue_flex(unpaid_users),
+                )
+            else:
+                msg = TextSendMessage(text=SchedulerMsg.month_end_overdue(unpaid_users))
+
+            line_bot_api.push_message(Config.GROUP_ID_TO_ALERT, msg)
         except Exception as e:
             print(f"Month-end Check Error: {e}")
 
