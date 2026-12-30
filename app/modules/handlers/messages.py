@@ -12,6 +12,7 @@ from app.messages import (
 )
 from app.modules.line_api import line_bot_api, handler, start_chat_loading
 from app.modules.request_guard import request_guard
+from app.modules.scheduler import monthly_reminder, month_end_check, send_group_overdue_alert
 from app.setup.database import (
     users_col, get_user, save_slip_image, register_user, 
     check_is_registered, save_temp_slip_id, find_users_by_nickname, 
@@ -25,7 +26,8 @@ from app.utils.date_time import get_thai_month_year, parse_month_year, calculate
 from app.utils.validators import validate_slip_format
 from app.ui.flex_messages import (
     create_admin_flex, create_members_list_text, create_delete_confirm_flex,
-    create_payment_guide_flex
+    create_payment_guide_flex, create_group_summon_flex, create_member_help_flex,
+    create_welcome_register_flex
 )
 
 
@@ -38,8 +40,10 @@ def _detect_command_key(msg: str):
     for prefix in ("#check", "#members", "#ดูสลิป", "#ลบประวัติ", "#regis", "#โอน"):
         if msg.startswith(prefix):
             return prefix
-    if msg in ("MyID", "MyGroup"):
+    if msg in ("MyID", "MyGroup", "#test13", "#test28"):
         return msg
+    if "น้องฝอย" in msg:
+        return "summon"
     return None
 
 
@@ -64,7 +68,7 @@ def handle_text_message(event):
 def _dispatch_text_command(event, msg, user_id, is_group):
 
     # --- Admin Commands (gated behind ADMIN_USER_ID) ---
-    if msg.startswith("#check") or msg in ["MyID", "MyGroup"] or msg.startswith("#members") or msg.startswith("#ดูสลิป") or msg.startswith("#ลบประวัติ"):
+    if msg.startswith("#check") or msg in ["MyID", "MyGroup", "#test13", "#test28"] or msg.startswith("#members") or msg.startswith("#ดูสลิป") or msg.startswith("#ลบประวัติ"):
         if user_id != Config.ADMIN_USER_ID: return
 
         if msg.startswith("#check"):
@@ -107,6 +111,27 @@ def _dispatch_text_command(event, msg, user_id, is_group):
                 group_id = event.source.group_id
                 line_bot_api.push_message(user_id, TextSendMessage(text=AdminMsg.my_group(group_id)))
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.GROUP_ID_SENT))
+            return
+
+        if msg == "#test13":
+            if not Config.GROUP_ID_TO_ALERT:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.TEST_NO_GROUP_ID))
+                return
+            sent = monthly_reminder()
+            reply = AdminMsg.TEST13_SENT if sent else AdminMsg.TEST_SEND_FAILED
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply))
+            return
+
+        if msg == "#test28":
+            if not Config.GROUP_ID_TO_ALERT:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.TEST_NO_GROUP_ID))
+                return
+            if month_end_check():
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.TEST28_SENT_REAL))
+            else:
+                sent_sample = send_group_overdue_alert(AdminMsg.TEST28_SAMPLE_USERS)
+                reply = AdminMsg.TEST28_SENT_SAMPLE if sent_sample else AdminMsg.TEST_SEND_FAILED
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply))
             return
 
     # --- Registration (text fallback + prefill handler) ---
@@ -162,6 +187,34 @@ def _dispatch_text_command(event, msg, user_id, is_group):
         if not require_registration(user_id, event.reply_token): return
         
         _process_transfer_submission(event, msg, user_id)
+        return
+
+    # --- Summon N'foii ("น้องฝอย" anywhere in message) ---
+    if "น้องฝอย" in msg:
+        if is_group:
+            line_bot_api.reply_message(
+                event.reply_token,
+                FlexSendMessage(
+                    alt_text=OnboardingMsg.SUMMON_ALT_TEXT,
+                    contents=create_group_summon_flex(),
+                ),
+            )
+        elif check_is_registered(user_id):
+            line_bot_api.reply_message(
+                event.reply_token,
+                FlexSendMessage(
+                    alt_text=MemberMsg.HELP_ALT_TEXT,
+                    contents=create_member_help_flex(),
+                ),
+            )
+        else:
+            line_bot_api.reply_message(
+                event.reply_token,
+                FlexSendMessage(
+                    alt_text=OnboardingMsg.WELCOME_ALT_TEXT,
+                    contents=create_welcome_register_flex(),
+                ),
+            )
 
 
 # ============================================================

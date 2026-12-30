@@ -492,6 +492,71 @@ class TestPerfLoadingAndRequestGuard(_ResetGuardMixin, unittest.TestCase):
         self.assertEqual(contact_box["contents"][0]["text"], "📞 0800000000")
         self.assertEqual(contact_box["contents"][1]["text"], "📧 long.email@example.com")
 
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_summon_nfoii_anywhere_in_group_replies_group_flex(self, mock_api):
+        event = _make_text_event("U_ANY", "เรียกน้องฝอยหน่อยจ้า", source_type="group")
+        messages.handle_text_message(event)
+        reply_msg = mock_api.reply_message.call_args[0][1]
+        self.assertIsInstance(reply_msg, FlexSendMessage)
+        self.assertEqual(reply_msg.alt_text, OnboardingMsg.SUMMON_ALT_TEXT)
+
+    @patch("app.modules.handlers.messages.check_is_registered", return_value=True)
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_summon_nfoii_in_dm_registered_replies_member_help(self, mock_api, mock_reg):
+        event = _make_text_event("U_1", "น้องฝอย", source_type="user")
+        messages.handle_text_message(event)
+        reply_msg = mock_api.reply_message.call_args[0][1]
+        self.assertIsInstance(reply_msg, FlexSendMessage)
+        self.assertEqual(reply_msg.alt_text, MemberMsg.HELP_ALT_TEXT)
+
+    @patch("app.modules.handlers.messages.monthly_reminder")
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_test13_blocked_for_non_admin(self, mock_api, mock_reminder):
+        event = _make_text_event("U_NOT_ADMIN", "#test13")
+        messages.handle_text_message(event)
+        mock_reminder.assert_not_called()
+        mock_api.reply_message.assert_not_called()
+
+    @patch("app.modules.handlers.messages.monthly_reminder", return_value=True)
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_test13_admin_triggers_monthly_reminder(self, mock_api, mock_reminder):
+        with patch.object(messages.Config, "GROUP_ID_TO_ALERT", "G_ALERT"):
+            event = _make_text_event("U_ADMIN", "#test13")
+            messages.handle_text_message(event)
+        mock_reminder.assert_called_once()
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.TEST13_SENT)
+
+    @patch("app.modules.handlers.messages.monthly_reminder")
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_test13_requires_group_id_env(self, mock_api, mock_reminder):
+        with patch.object(messages.Config, "GROUP_ID_TO_ALERT", ""):
+            event = _make_text_event("U_ADMIN", "#test13")
+            messages.handle_text_message(event)
+        mock_reminder.assert_not_called()
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.TEST_NO_GROUP_ID)
+
+    @patch("app.modules.handlers.messages.send_group_overdue_alert", return_value=True)
+    @patch("app.modules.handlers.messages.month_end_check", return_value=False)
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_test28_falls_back_to_sample_when_no_overdue_users(self, mock_api, mock_check, mock_sample):
+        with patch.object(messages.Config, "GROUP_ID_TO_ALERT", "G_ALERT"):
+            event = _make_text_event("U_ADMIN", "#test28")
+            messages.handle_text_message(event)
+        mock_check.assert_called_once()
+        mock_sample.assert_called_once_with(AdminMsg.TEST28_SAMPLE_USERS)
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.TEST28_SENT_SAMPLE)
+
+    @patch("app.modules.handlers.messages.send_group_overdue_alert")
+    @patch("app.modules.handlers.messages.month_end_check", return_value=True)
+    @patch("app.modules.handlers.messages.line_bot_api")
+    def test_test28_uses_real_overdue_when_present(self, mock_api, mock_check, mock_sample):
+        with patch.object(messages.Config, "GROUP_ID_TO_ALERT", "G_ALERT"):
+            event = _make_text_event("U_ADMIN", "#test28")
+            messages.handle_text_message(event)
+        mock_check.assert_called_once()
+        mock_sample.assert_not_called()
+        self.assertEqual(mock_api.reply_message.call_args[0][1].text, AdminMsg.TEST28_SENT_REAL)
+
 
 if __name__ == "__main__":
     unittest.main()

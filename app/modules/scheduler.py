@@ -10,9 +10,9 @@ from app.utils.date_time import get_thai_time
 scheduler = BackgroundScheduler(timezone="Asia/Bangkok")
 
 
-def monthly_reminder():
+def monthly_reminder() -> bool:
     if not Config.GROUP_ID_TO_ALERT:
-        return
+        return False
 
     try:
         if Config.LINE_BOT_BASIC_ID:
@@ -25,13 +25,35 @@ def monthly_reminder():
 
         line_bot_api.push_message(Config.GROUP_ID_TO_ALERT, msg)
         print("Reminder sent.")
+        return True
     except Exception as e:
         print(f"Reminder Error: {e}")
+        return False
 
 
-def month_end_check():
+def send_group_overdue_alert(unpaid_users: list) -> bool:
+    if not Config.GROUP_ID_TO_ALERT or not unpaid_users:
+        return False
+
+    try:
+        if Config.LINE_BOT_BASIC_ID:
+            msg = FlexSendMessage(
+                alt_text=SchedulerMsg.OVERDUE_ALT_TEXT,
+                contents=create_group_overdue_flex(unpaid_users),
+            )
+        else:
+            msg = TextSendMessage(text=SchedulerMsg.month_end_overdue(unpaid_users))
+
+        line_bot_api.push_message(Config.GROUP_ID_TO_ALERT, msg)
+        return True
+    except Exception as e:
+        print(f"Month-end Check Error: {e}")
+        return False
+
+
+def month_end_check() -> bool:
     if not Config.GROUP_ID_TO_ALERT:
-        return
+        return False
 
     now = get_thai_time().replace(tzinfo=None)
     unpaid_users = []
@@ -40,19 +62,7 @@ def month_end_check():
         if user.get("next_due_date") and user["next_due_date"] <= now:
             unpaid_users.append(user.get("nickname", CommonMsg.UNKNOWN_NICKNAME))
 
-    if unpaid_users:
-        try:
-            if Config.LINE_BOT_BASIC_ID:
-                msg = FlexSendMessage(
-                    alt_text=SchedulerMsg.OVERDUE_ALT_TEXT,
-                    contents=create_group_overdue_flex(unpaid_users),
-                )
-            else:
-                msg = TextSendMessage(text=SchedulerMsg.month_end_overdue(unpaid_users))
-
-            line_bot_api.push_message(Config.GROUP_ID_TO_ALERT, msg)
-        except Exception as e:
-            print(f"Month-end Check Error: {e}")
+    return send_group_overdue_alert(unpaid_users)
 
 
 def start_scheduler():

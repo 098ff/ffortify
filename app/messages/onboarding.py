@@ -69,6 +69,13 @@ class OnboardingMsg:
     BTN_REGISTER_NOW = "📝 สมัครสมาชิกเลย"
     BTN_HELP = "❓ วิธีใช้งาน"
 
+    # Group / DM summon ("น้องฝอย")
+    SUMMON_BADGE = "N'FOII SPOTIFY BOT"
+    SUMMON_TITLE = "สวัสดีค่า น้องฝอยมาแล้วนะคะ 🥸"
+    SUMMON_GROUP_DESC = "เพื่อความเป็นส่วนตัว กดปุ่มด้านล่างเพื่อเปิดแชทส่วนตัวกับน้องฝอยได้เลยค่ะ"
+    SUMMON_ALT_TEXT = "น้องฝอยมาแล้วค่า!"
+    BTN_OPEN_DM = "💬 เปิดแชทส่วนตัว"
+
     @staticmethod
     def registration_success(nickname: str, email: str) -> str:
         return (
