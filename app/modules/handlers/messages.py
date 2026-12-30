@@ -10,7 +10,8 @@ from linebot.models import (
 from app.messages import (
     AdminMsg, CommonMsg, MemberMsg, OnboardingMsg, ValidationMsg
 )
-from app.modules.line_api import line_bot_api, handler
+from app.modules.line_api import line_bot_api, handler, start_chat_loading
+from app.modules.request_guard import request_guard
 from app.setup.database import (
     users_col, get_user, save_slip_image, register_user, 
     check_is_registered, save_temp_slip_id, find_users_by_nickname, 
@@ -32,11 +33,35 @@ from app.ui.flex_messages import (
 # TEXT MESSAGE HANDLER
 # ============================================================
 
+def _detect_command_key(msg: str):
+    """Return a normalized command key if the text triggers a bot command, else None."""
+    for prefix in ("#check", "#members", "#ดูสลิป", "#ลบประวัติ", "#regis", "#โอน"):
+        if msg.startswith(prefix):
+            return prefix
+    if msg in ("MyID", "MyGroup"):
+        return msg
+    return None
+
+
 @handler.add(MessageEvent, message=TextMessage)
 def handle_text_message(event):
     msg = event.message.text.strip()
+    cmd_key = _detect_command_key(msg)
+    if not cmd_key:
+        return
+
     user_id = event.source.user_id
     is_group = event.source.type == "group"
+
+    with request_guard.guard(user_id, f"cmd:{cmd_key}", cooldown_seconds=0.8) as allowed:
+        if not allowed:
+            return
+        if not is_group:
+            start_chat_loading(user_id)
+        _dispatch_text_command(event, msg, user_id, is_group)
+
+
+def _dispatch_text_command(event, msg, user_id, is_group):
 
     # --- Admin Commands (gated behind ADMIN_USER_ID) ---
     if msg.startswith("#check") or msg in ["MyID", "MyGroup"] or msg.startswith("#members") or msg.startswith("#ดูสลิป") or msg.startswith("#ลบประวัติ"):
@@ -147,6 +172,15 @@ def handle_text_message(event):
 def handle_image_message(event):
     if event.source.type == "group": return
     user_id = event.source.user_id
+
+    with request_guard.guard(user_id, "image_upload", cooldown_seconds=1.5) as allowed:
+        if not allowed:
+            return
+        start_chat_loading(user_id)
+        _handle_image_upload(event, user_id)
+
+
+def _handle_image_upload(event, user_id):
 
     if not check_is_registered(user_id):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.PROMPT_WITH_FORMAT))

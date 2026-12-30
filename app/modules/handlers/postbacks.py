@@ -2,7 +2,8 @@ import os
 from urllib.parse import parse_qs
 from linebot.models import PostbackEvent, TextSendMessage, FlexSendMessage, ImageSendMessage
 from app.messages import AdminMsg, CommonMsg, MemberMsg, OnboardingMsg
-from app.modules.line_api import line_bot_api, handler
+from app.modules.line_api import line_bot_api, handler, start_chat_loading
+from app.modules.request_guard import request_guard
 from app.setup.database import (
     get_transaction, get_user,
     get_user_transactions, get_all_member_statuses,
@@ -35,8 +36,22 @@ def handle_postback(event):
     parsed_qs = parse_qs(data, keep_blank_values=True)
     params = {k: v[0] for k, v in parsed_qs.items()}
     action = params.get('action')
-    user_id = event.source.user_id
+    if not action:
+        return
 
+    user_id = event.source.user_id
+    target = params.get('uid') or params.get('target_uid') or params.get('txid') or ''
+    action_key = f"pb:{action}:{target}"
+
+    with request_guard.guard(user_id, action_key) as allowed:
+        if not allowed:
+            return
+        if getattr(event.source, "type", "user") == "user":
+            start_chat_loading(user_id)
+        _dispatch_postback(event, action, user_id, params)
+
+
+def _dispatch_postback(event, action, user_id, params):
     # --- Member Postback Actions ---
     if action == 'my_transactions':
         _handle_my_transactions(event, user_id)
@@ -130,7 +145,12 @@ def handle_postback(event):
     if action == 'approve':
         _process_approve(event, transaction, tx_id)
     elif action == 'reject':
-        reject_payment_transaction(transaction, tx_id)
+        if not reject_payment_transaction(transaction, tx_id):
+            line_bot_api.reply_message(
+                event.reply_token,
+                TextSendMessage(text=AdminMsg.already_processed(AdminMsg.STATUS_REJECTED_WORD)),
+            )
+            return
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.REJECT_REPLY))
 
 
@@ -442,6 +462,12 @@ def _handle_confirm_hard_delete(event, user_id, params):
 
 def _process_approve(event, tx_data, tx_id):
     thai_date_str = approve_payment_transaction(tx_data, tx_id)
+    if thai_date_str is None:
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=AdminMsg.already_processed(AdminMsg.STATUS_APPROVED_WORD)),
+        )
+        return
     line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.reply_approved(thai_date_str)))
 
 
