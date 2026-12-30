@@ -1173,6 +1173,37 @@ def create_group_overdue_flex(unpaid_names: list) -> dict:
     }
 
 
+def create_group_summon_flex() -> dict:
+    """Clean white-purple reply card when summoned by 'น้องฝอย' in a group chat."""
+    return {
+        "type": "bubble",
+        "styles": {"body": {"backgroundColor": WHITE}, "footer": {"backgroundColor": WHITE, "separator": True}},
+        "body": {
+            "type": "box",
+            "layout": "vertical",
+            "spacing": "sm",
+            "contents": [
+                _header_badge(OnboardingMsg.SUMMON_BADGE),
+                {"type": "text", "text": OnboardingMsg.SUMMON_TITLE, "weight": "bold", "size": "md", "color": TEXT_MAIN, "wrap": True},
+                {"type": "text", "text": OnboardingMsg.SUMMON_GROUP_DESC, "size": "xs", "color": TEXT_MUTED, "wrap": True},
+            ],
+        },
+        "footer": {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+                {
+                    "type": "button",
+                    "style": "primary",
+                    "color": PURPLE_PRIMARY,
+                    "height": "sm",
+                    "action": _oa_chat_action(OnboardingMsg.BTN_OPEN_DM),
+                }
+            ],
+        },
+    }
+
+
 # ============================================================
 # LEGACY TEXT BUILDERS (for #members & fallback callers)
 # ============================================================
