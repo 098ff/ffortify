@@ -1,4 +1,5 @@
 import os
+import time
 from urllib.parse import parse_qs
 from linebot.models import PostbackEvent, TextSendMessage, FlexSendMessage, ImageSendMessage
 from app.messages import AdminMsg, CommonMsg, MemberMsg, OnboardingMsg
@@ -124,7 +125,7 @@ def _dispatch_postback(event, action, user_id, params):
         return
 
     if action == 'cancel_delete':
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.CANCEL_DELETE_REPLY))
+        _handle_cancel_delete(event, user_id, params)
         return
 
     # --- Existing Transaction Approve/Reject ---
@@ -414,10 +415,47 @@ def _handle_admin_help(event, user_id):
     line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.HELP_TEXT))
 
 
-def _handle_confirm_soft_delete(event, user_id, params):
-    """Soft delete (mark as deleted)"""
+def _validate_delete_confirmation(event, user_id, params, check_exp: bool = True) -> bool:
+    """Validate admin role, expiration window (10m), and single-use confirmation token."""
     if user_id != Config.ADMIN_USER_ID:
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
+        return False
+
+    if check_exp:
+        exp_raw = params.get('exp')
+        if exp_raw:
+            try:
+                if time.time() > int(exp_raw):
+                    line_bot_api.reply_message(
+                        event.reply_token, TextSendMessage(text=AdminMsg.DELETE_EXPIRED_REPLY)
+                    )
+                    return False
+            except ValueError:
+                line_bot_api.reply_message(
+                    event.reply_token, TextSendMessage(text=AdminMsg.DELETE_EXPIRED_REPLY)
+                )
+                return False
+
+    cid = params.get('cid')
+    if cid and not request_guard.consume_once(cid):
+        line_bot_api.reply_message(
+            event.reply_token, TextSendMessage(text=AdminMsg.DELETE_ALREADY_CONSUMED_REPLY)
+        )
+        return False
+
+    return True
+
+
+def _handle_cancel_delete(event, user_id, params):
+    """Cancel delete and invalidate that confirmation card."""
+    if not _validate_delete_confirmation(event, user_id, params, check_exp=False):
+        return
+    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.CANCEL_DELETE_REPLY))
+
+
+def _handle_confirm_soft_delete(event, user_id, params):
+    """Soft delete (mark as deleted)"""
+    if not _validate_delete_confirmation(event, user_id, params, check_exp=True):
         return
 
     target_uid = params.get('target_uid')
@@ -437,8 +475,7 @@ def _handle_confirm_soft_delete(event, user_id, params):
 
 def _handle_confirm_hard_delete(event, user_id, params):
     """Hard delete (permanent removal from MongoDB)"""
-    if user_id != Config.ADMIN_USER_ID:
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=AdminMsg.ONLY_ADMIN))
+    if not _validate_delete_confirmation(event, user_id, params, check_exp=True):
         return
 
     target_uid = params.get('target_uid')

@@ -5,8 +5,8 @@ from contextlib import contextmanager
 
 class RequestGuard:
     """
-    Thread-safe per-user in-flight lock + per-action cooldown debounce.
-    Prevents rapid duplicate taps from hammering MongoDB or sending duplicate LINE replies.
+    Thread-safe per-user in-flight lock, per-action cooldown debounce,
+    and one-time confirmation token registry.
     """
 
     def __init__(self, default_cooldown: float = 2.5, stale_timeout: float = 30.0):
@@ -15,18 +15,38 @@ class RequestGuard:
         self._lock = threading.Lock()
         self._in_flight: dict[str, float] = {}
         self._last_completed: dict[tuple[str, str], float] = {}
+        self._consumed_tokens: dict[str, float] = {}
 
     def _prune_expired(self, now: float) -> None:
         cutoff = now - max(self.default_cooldown * 4, 30.0)
-        stale_keys = [k for k, ts in self._last_completed.items() if ts < cutoff]
-        for k in stale_keys:
+        for k in [k for k, ts in self._last_completed.items() if ts < cutoff]:
             self._last_completed.pop(k, None)
 
+        token_cutoff = now - 900.0  # Keep consumed confirmation IDs for 15 minutes
+        for tok in [tok for tok, ts in self._consumed_tokens.items() if ts < token_cutoff]:
+            self._consumed_tokens.pop(tok, None)
+
     def reset(self) -> None:
-        """Clear all locks and cooldown state (useful for unit tests)."""
+        """Clear all locks, cooldowns, and consumed tokens (for unit tests)."""
         with self._lock:
             self._in_flight.clear()
             self._last_completed.clear()
+            self._consumed_tokens.clear()
+
+    def consume_once(self, token: str) -> bool:
+        """
+        Mark a one-time confirmation token as used.
+        Returns True on first use, False if it was already consumed.
+        """
+        if not token:
+            return True
+        now = time.monotonic()
+        with self._lock:
+            self._prune_expired(now)
+            if token in self._consumed_tokens:
+                return False
+            self._consumed_tokens[token] = now
+            return True
 
     @contextmanager
     def guard(self, user_id: str, action_key: str, cooldown_seconds: float | None = None):

@@ -27,7 +27,7 @@ class CommonMsg:
 
     @staticmethod
     def plan_rate_summary(monthly_price: float) -> str:
-        return f"ค่าบริการ ฿{monthly_price:g} / เดือน • รอบบิลทุกวันที่ 13"
+        return f"ค่าบริการ ฿{monthly_price:g} / เดือน\nตัดรอบบิลทุกวันที่ 13 ของเดือน"
 
     @staticmethod
     def currency(amount) -> str:
