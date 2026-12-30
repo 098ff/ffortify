@@ -37,9 +37,10 @@ ffortify/
 │   ├── utils/
 │   │   ├── const.py             # Thai month mappings
 │   │   ├── date_time.py         # Thai timezone & billing cycle helpers
+│   │   ├── slip_token.py        # HMAC-SHA256 slip URL signing & verification
 │   │   └── validators.py        # Slip & billing period validators
 │   ├── main.py                  # FastAPI entrypoint & startup/shutdown hooks
-│   └── routes.py                # GET/HEAD /, GET /slip/{file_id}, POST /callback
+│   └── routes.py                # GET/HEAD /, signed GET /slip/{file_id}, POST /callback
 ├── assets/
 │   ├── default_rich_menu.png    # 2500×843 PNG (2 zones)
 │   ├── member_rich_menu.png     # 2500×843 PNG (3 zones)
@@ -57,7 +58,7 @@ ffortify/
 
 ## 📊 MongoDB Schema (`spotify_bot`)
 
-### `users` (Indexes: `user_id`, `is_registered`)
+### `users` (Indexes: `user_id`, `is_registered`, `registration_status`)
 | Field | Type | Description |
 |---|---|---|
 | `user_id` | string | LINE User ID |
@@ -66,8 +67,10 @@ ffortify/
 | `nickname` | string | Nickname (unique, case-insensitive) |
 | `tel_number` | string | Phone number (9–10 digits) |
 | `email` | string | Email address |
-| `is_registered` | boolean | Registration status |
-| `registered_at` | datetime | Registration timestamp |
+| `is_registered` | boolean | Registration status (`True` once approved) |
+| `registration_status` | string | `pending` / `approved` / `rejected` (legacy records without this field default to approved when `is_registered=True`) |
+| `registration_requested_at` | datetime | Pending application timestamp |
+| `registered_at` | datetime | Registration / approval timestamp |
 | `next_due_date` | datetime | Next due date (`13 HH:MM:SS` → `23:59:59`) |
 | `last_transaction_id` | string | Latest completed transaction ID |
 | `temp_slip_id` | string | Temporary uploaded slip ID (auto-cleared) |
@@ -91,7 +94,7 @@ ffortify/
 |---|---|---|
 | `_id` | ObjectId | Auto-generated slip ID |
 | `filename` | string | Original filename |
-| `data` | Binary | JPEG image bytes served via `GET /slip/{file_id}` |
+| `data` | Binary | JPEG image bytes served via signed `GET /slip/{file_id}?token=...` |
 
 ### `rich_menus` (Index: `role`)
 | Field | Type | Description |

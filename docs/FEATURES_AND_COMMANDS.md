@@ -34,7 +34,7 @@ Rich Menus are built at `2500×843 px` in White–Purple card UI and auto-synced
   0800000000
   example@gmail.com
   ```
-  Validates full name, unique case-insensitive nickname, 9–10 digit phone number, and email format.
+  Validates full name, unique case-insensitive nickname, 9–10 digit phone number, and email format (1-on-1 DM only). New registrations enter `pending` status and notify the Admin with an Approve/Reject Flex card before Member access and the Member Rich Menu are enabled. Existing approved members can also use `#regis` to update their profile details.
 - **Submit transfer details (after uploading slip photo):**
   ```text
   #โอน
@@ -73,4 +73,4 @@ Rich Menus are built at `2500×843 px` in White–Purple card UI and auto-synced
 - White–Purple Flex UX suite replacing plain-text member lists and single-purpose v1 admin cards.
 - 3-tier automated Rich Menu lifecycle + custom White–Purple PNGs (`assets/`) + `nfoii_profile.png`.
 - Centralized `app/messages/` namespaces (`CommonMsg`, `OnboardingMsg`, `MemberMsg`, `AdminMsg`, `ValidationMsg`, `RichMenuMsg`, `SchedulerMsg`).
-- `RequestGuard` (per-user lock, 0.8s cooldown, single-use tokens), `start_chat_loading()`, atomic `pending` approval/rejection, batched DB queries + startup indexes, group Flex reminders, and offline unit test suite (`tests/`).
+- `RequestGuard` (per-user lock, cooldown, single-use tokens), `start_chat_loading()`, atomic `pending` payment & registration approval/rejection, HMAC-signed `/slip/{file_id}` image URLs, strict Admin role gating on all postback/command actions, batched DB queries + startup indexes, group Flex reminders, and offline unit test suite (`tests/`).

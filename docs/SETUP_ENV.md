@@ -10,11 +10,12 @@
 1. Open [LINE Developers Console](https://developers.line.biz/console/) → select your Provider → select your **Messaging API** channel.
 2. Under **Basic settings**, copy **Channel secret** → `CHANNEL_SECRET`.
 3. Under **Messaging API**:
-   - Copy **Bot basic ID** (starts with `@`, e.g., `[REDACTED_BOT_ID]`) → `LINE_BOT_BASIC_ID` (used for 1-on-1 DM deep links on group Flex cards and prefill buttons).
+   - Copy **Bot basic ID** (starts with `@`, e.g., `@your_bot_id`) → `LINE_BOT_BASIC_ID` (optional; used for 1-on-1 DM deep links on group Flex cards and prefill buttons).
    - Under **Channel access token (long-lived)**, click **Issue** → `CHANNEL_ACCESS_TOKEN`.
 4. Open **LINE Official Account Manager** (linked inside the Messaging API tab):
    - Enable **Allow bot to join group chats** (`Group and multi-person chats`).
    - Disable **Auto-reply messages** so webhook replies do not collide with LINE default replies.
+   - *(Optional security tip)* Turn off **"Allow others to add by ID"** / search visibility if you only share the bot via invite link or group chat.
    - *(Optional)* Set a short **Greeting message** pairing with the app's Welcome Flex card (and check *"Send only on first friend add"*).
 
 ### 2. `MONGO_URI`
@@ -34,7 +35,7 @@
 4. The bot sends the Group ID (`C...`) directly to the admin's 1-on-1 DM → paste into `GROUP_ID_TO_ALERT`.
 
 ### 5. `BASE_URL`, `PORT` & `SLIP_TIMEOUT_HOURS`
-- **`BASE_URL`**: Public HTTPS URL **without trailing slash**, used to build `/slip/<file_id>` image URLs:
+- **`BASE_URL`**: Public HTTPS URL **without trailing slash**, used to build HMAC-signed `/slip/<file_id>?token=...` image URLs:
   - Local testing: `https://<your-ngrok-domain>`
   - Production: `https://<your-app>.onrender.com`
 - **`PORT`**: Defaults to `8000` locally (`Config.PORT`). On Render, `$PORT` is injected automatically.

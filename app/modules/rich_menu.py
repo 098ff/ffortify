@@ -363,7 +363,7 @@ def force_recreate_all():
         members = get_all_registered_users()
         for member in members:
             user_id = member.get("user_id")
-            if user_id and user_id != Config.ADMIN_USER_ID:
+            if user_id and not Config.is_admin(user_id):
                 link_member_menu(user_id)
         print(f"✅ Re-linked member menu to {len(members)} users.")
     except Exception as e:

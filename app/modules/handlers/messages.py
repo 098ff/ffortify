@@ -14,20 +14,21 @@ from app.modules.line_api import line_bot_api, handler, start_chat_loading
 from app.modules.request_guard import request_guard
 from app.modules.scheduler import monthly_reminder, month_end_check, send_group_overdue_alert
 from app.setup.database import (
-    users_col, get_user, save_slip_image, register_user, 
-    check_is_registered, save_temp_slip_id, find_users_by_nickname, 
-    check_nickname_available, create_transaction,
+    users_col, get_user, save_slip_image, register_user, request_registration,
+    check_is_registered, get_registration_status, save_temp_slip_id,
+    find_users_by_nickname, check_nickname_available, create_transaction,
     get_all_registered_users, get_transaction_slip_by_details,
     delete_file_from_storage, has_pending_transaction
 )
 from app.setup.config import Config
 from app.utils.const import THAI_MONTHS
 from app.utils.date_time import get_thai_month_year, parse_month_year, calculate_next_due_date_from_text
+from app.utils.slip_token import build_slip_url
 from app.utils.validators import validate_slip_format
 from app.ui.flex_messages import (
-    create_admin_flex, create_members_list_text, create_delete_confirm_flex,
-    create_payment_guide_flex, create_group_summon_flex, create_member_help_flex,
-    create_welcome_register_flex
+    create_admin_flex, create_admin_regis_approval_flex, create_members_list_text,
+    create_delete_confirm_flex, create_payment_guide_flex, create_group_summon_flex,
+    create_member_help_flex, create_welcome_register_flex
 )
 
 
@@ -54,13 +55,13 @@ def handle_text_message(event):
     if not cmd_key:
         return
 
-    user_id = event.source.user_id
-    is_group = event.source.type == "group"
+    user_id = getattr(event.source, "user_id", None)
+    is_group = getattr(event.source, "type", "user") in ("group", "room")
 
     with request_guard.guard(user_id, f"cmd:{cmd_key}", cooldown_seconds=0.8) as allowed:
         if not allowed:
             return
-        if not is_group:
+        if not is_group and user_id:
             start_chat_loading(user_id)
         _dispatch_text_command(event, msg, user_id, is_group)
 
@@ -69,7 +70,8 @@ def _dispatch_text_command(event, msg, user_id, is_group):
 
     # --- Admin Commands (gated behind ADMIN_USER_ID) ---
     if msg.startswith("#check") or msg in ["MyID", "MyGroup", "#test13", "#test28"] or msg.startswith("#members") or msg.startswith("#ดูสลิป") or msg.startswith("#ลบประวัติ"):
-        if user_id != Config.ADMIN_USER_ID: return
+        if not Config.is_admin(user_id):
+            return
 
         if msg.startswith("#check"):
             try:
@@ -134,8 +136,16 @@ def _dispatch_text_command(event, msg, user_id, is_group):
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply))
             return
 
-    # --- Registration (text fallback + prefill handler) ---
+    # --- Registration (requires Admin approval for new users; DM only) ---
     if msg.startswith("#regis"):
+        if is_group or not user_id:
+            return
+
+        reg_status = get_registration_status(user_id)
+        if reg_status == "pending" and not Config.is_admin(user_id):
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.REGIS_ALREADY_PENDING))
+            return
+
         try:
             lines = [line.strip() for line in msg.split('\n') if line.strip()]
             
@@ -163,19 +173,41 @@ def _dispatch_text_command(event, msg, user_id, is_group):
             if not check_nickname_available(nname, user_id):
                 raise ValueError(ValidationMsg.regis_nickname_taken(nname))
 
-            register_user(user_id, fname, lname, nname, tel, email)
-            
-            # Keep admin menu if admin registers; otherwise link member Rich Menu
-            try:
-                from app.modules.rich_menu import link_admin_menu, link_member_menu
-                if user_id == Config.ADMIN_USER_ID:
+            if Config.is_admin(user_id):
+                register_user(user_id, fname, lname, nname, tel, email)
+                try:
+                    from app.modules.rich_menu import link_admin_menu
                     link_admin_menu()
-                else:
+                except Exception as e:
+                    print(f"Rich Menu link error (non-critical): {e}")
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.registration_success(nname, email)))
+            elif reg_status == "approved":
+                register_user(user_id, fname, lname, nname, tel, email)
+                try:
+                    from app.modules.rich_menu import link_member_menu
                     link_member_menu(user_id)
-            except Exception as e:
-                print(f"Rich Menu link error (non-critical): {e}")
-            
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.registration_success(nname, email)))
+                except Exception as e:
+                    print(f"Rich Menu link error (non-critical): {e}")
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.registration_updated(nname, email)))
+            else:
+                request_registration(user_id, fname, lname, nname, tel, email)
+                if Config.ADMIN_USER_ID:
+                    try:
+                        approval_flex = create_admin_regis_approval_flex({
+                            "user_id": user_id,
+                            "first_name": fname,
+                            "last_name": lname,
+                            "nickname": nname,
+                            "tel_number": tel,
+                            "email": email,
+                        })
+                        line_bot_api.push_message(
+                            Config.ADMIN_USER_ID,
+                            FlexSendMessage(alt_text=AdminMsg.REGIS_REQUEST_ALT_TEXT, contents=approval_flex),
+                        )
+                    except Exception as e:
+                        print(f"Admin registration notify error (non-critical): {e}")
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.registration_pending(nname, email)))
 
         except ValueError as e:
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text=ValidationMsg.regis_error_prompt(str(e))))
@@ -207,6 +239,11 @@ def _dispatch_text_command(event, msg, user_id, is_group):
                     contents=create_member_help_flex(),
                 ),
             )
+        elif get_registration_status(user_id) == "pending":
+            line_bot_api.reply_message(
+                event.reply_token,
+                TextSendMessage(text=OnboardingMsg.REGIS_ALREADY_PENDING),
+            )
         else:
             line_bot_api.reply_message(
                 event.reply_token,
@@ -236,7 +273,12 @@ def handle_image_message(event):
 def _handle_image_upload(event, user_id):
 
     if not check_is_registered(user_id):
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=OnboardingMsg.PROMPT_WITH_FORMAT))
+        prompt = (
+            OnboardingMsg.REGIS_ALREADY_PENDING
+            if get_registration_status(user_id) == "pending"
+            else OnboardingMsg.PROMPT_WITH_FORMAT
+        )
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=prompt))
         return
 
     try:
@@ -323,7 +365,7 @@ def _process_transfer_submission(event, msg, user_id):
 
         # Notify Admin
         base_url = os.environ.get("BASE_URL", "http://localhost:8000")
-        image_url = f"{base_url}/slip/{file_id}"
+        image_url = build_slip_url(base_url, file_id)
         
         flex_msg = create_admin_flex(
             data['nickname'], 
@@ -335,11 +377,12 @@ def _process_transfer_submission(event, msg, user_id):
         
         full_info = f"{user.get('first_name')} {user.get('last_name')}\n📞 {user.get('tel_number', '-')}\n📧 {user.get('email', '-')}"
         
-        line_bot_api.push_message(Config.ADMIN_USER_ID, [
-            TextSendMessage(text=AdminMsg.notify_transfer_header(data['nickname'], full_info)),
-            ImageSendMessage(original_content_url=image_url, preview_image_url=image_url),
-            FlexSendMessage(alt_text=AdminMsg.TRANSFER_FLEX_ALT_TEXT, contents=flex_msg)
-        ])
+        if Config.ADMIN_USER_ID:
+            line_bot_api.push_message(Config.ADMIN_USER_ID, [
+                TextSendMessage(text=AdminMsg.notify_transfer_header(data['nickname'], full_info)),
+                ImageSendMessage(original_content_url=image_url, preview_image_url=image_url),
+                FlexSendMessage(alt_text=AdminMsg.TRANSFER_FLEX_ALT_TEXT, contents=flex_msg)
+            ])
         
         users_col.update_one(
             {"user_id": user_id}, 
@@ -394,7 +437,7 @@ def _process_admin_view_slip(event, msg):
         # Found slip — serve the image
         base_url = os.environ.get("BASE_URL", "http://localhost:8000")
         slip_id = str(slip["_id"])
-        image_url = f"{base_url}/slip/{slip_id}"
+        image_url = build_slip_url(base_url, slip_id)
 
         line_bot_api.reply_message(event.reply_token, 
             ImageSendMessage(
@@ -445,6 +488,11 @@ def _process_admin_delete_prompt(event, msg):
 
 def require_registration(user_id, reply_token):
     if not check_is_registered(user_id):
-        line_bot_api.reply_message(reply_token, TextSendMessage(text=OnboardingMsg.REQUIRE_PROMPT))
+        prompt = (
+            OnboardingMsg.REGIS_ALREADY_PENDING
+            if get_registration_status(user_id) == "pending"
+            else OnboardingMsg.REQUIRE_PROMPT
+        )
+        line_bot_api.reply_message(reply_token, TextSendMessage(text=prompt))
         return False
     return True
