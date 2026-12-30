@@ -72,7 +72,7 @@ def _member_status_meta(m: dict) -> tuple:
         return ("🔴 ค้างชำระ", RED)
     if m.get("next_due_date"):
         return ("🟢 ปกติ", GREEN)
-    return ("⚪ ยังไม่มียอด", TEXT_MUTED)
+    return ("⚪ ยังไม่มีรอบบิล", TEXT_MUTED)
 
 
 # ============================================================
@@ -91,7 +91,7 @@ def create_welcome_register_flex() -> dict:
             "spacing": "md",
             "contents": [
                 _header_badge("N'FOII SPOTIFY BOT"),
-                {"type": "text", "text": "สวัสดีค่า น้องฝอยพร้อมดูแล 🥸", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
+                {"type": "text", "text": "สวัสดีค่า น้องฝอยพร้อมดูแลแล้วนะคะ 🥸", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
                 {
                     "type": "box",
                     "layout": "vertical",
@@ -130,7 +130,7 @@ def create_welcome_register_flex() -> dict:
                     "type": "button",
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
-                    "action": _oa_prefill_action("📝 กรอกฟอร์มสมัคร (#regis)", prefill, "action=start_registration"),
+                    "action": _oa_prefill_action("📝 สมัครสมาชิก (#regis)", prefill, "action=start_registration"),
                 },
                 {
                     "type": "button",
@@ -153,8 +153,8 @@ def create_default_help_flex() -> dict:
             "layout": "vertical",
             "spacing": "md",
             "contents": [
-                _header_badge("คู่มือเริ่มต้นใช้งาน"),
-                {"type": "text", "text": "3 ขั้นตอนง่าย ๆ ในการเริ่มต้น", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
+                _header_badge("วิธีสมัครสมาชิก"),
+                {"type": "text", "text": "สมัครง่าย ๆ ใน 3 ขั้นตอน", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
                 {
                     "type": "box",
                     "layout": "vertical",
@@ -163,12 +163,12 @@ def create_default_help_flex() -> dict:
                     "paddingAll": "12px",
                     "spacing": "sm",
                     "contents": [
-                        {"type": "text", "text": "1️⃣ กดปุ่ม 'กรอกฟอร์มสมัคร' ด้านล่าง", "size": "xs", "color": TEXT_MAIN, "wrap": True},
-                        {"type": "text", "text": "2️⃣ แก้ข้อมูล ชื่อเล่น เบอร์ อีเมล แล้วกดส่ง", "size": "xs", "color": TEXT_MAIN, "wrap": True},
+                        {"type": "text", "text": "1️⃣ กดปุ่ม 'สมัครสมาชิก' ด้านล่าง", "size": "xs", "color": TEXT_MAIN, "wrap": True},
+                        {"type": "text", "text": "2️⃣ กรอกชื่อ ชื่อเล่น เบอร์ อีเมล แล้วกดส่ง", "size": "xs", "color": TEXT_MAIN, "wrap": True},
                         {"type": "text", "text": "3️⃣ เมนูด้านล่างจะเปลี่ยนเป็นเมนูสมาชิกอัตโนมัติ", "size": "xs", "color": TEXT_MAIN, "wrap": True},
                     ],
                 },
-                {"type": "text", "text": "หากลงทะเบียนแล้วเมนูไม่เปลี่ยน ติดต่อแอดมินได้เลยค่ะ", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                {"type": "text", "text": "หากลงทะเบียนแล้วเมนูไม่เปลี่ยน ติดต่อแอดมินได้เลยนะคะ", "size": "xs", "color": TEXT_MUTED, "wrap": True},
             ],
         },
         "footer": {
@@ -179,7 +179,7 @@ def create_default_help_flex() -> dict:
                     "type": "button",
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
-                    "action": _oa_prefill_action("📝 กรอกฟอร์มสมัครตอนนี้", prefill, "action=start_registration"),
+                    "action": _oa_prefill_action("📝 สมัครสมาชิกเลย", prefill, "action=start_registration"),
                 }
             ],
         },
@@ -195,9 +195,9 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
     if has_pending:
         status_label, status_color = "⏳ รอแอดมินตรวจสอบ", AMBER
     elif is_overdue:
-        status_label, status_color = "🔴 เลยกำหนดชำระ!", RED
-    elif next_due_thai and next_due_thai != "ยังไม่มีกำหนดชำระรอบถัดไป":
-        status_label, status_color = "🟢 สถานะปกติ", GREEN
+        status_label, status_color = "🔴 เลยกำหนดชำระ", RED
+    elif next_due_thai and next_due_thai != "ยังไม่มีรอบบิล":
+        status_label, status_color = "🟢 ปกติ", GREEN
     else:
         status_label, status_color = "⚪ ยังไม่มีรอบบิล", TEXT_MUTED
 
@@ -240,7 +240,7 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
         })
 
     if not tx_rows:
-        tx_rows.append({"type": "text", "text": "ยังไม่มีรายการชำระเงิน", "size": "xs", "color": TEXT_MUTED})
+        tx_rows.append({"type": "text", "text": "ยังไม่มีรายการโอนในระบบค่ะ", "size": "xs", "color": TEXT_MUTED})
 
     footer_buttons = [
         {
@@ -256,7 +256,7 @@ def create_member_status_flex(nickname: str, next_due_thai: str, is_overdue: boo
             "type": "button",
             "style": "secondary",
             "height": "sm",
-            "action": {"type": "postback", "label": "🧾 ดูสลิปล่าสุดของฉัน", "data": "action=member_view_latest_slip"},
+            "action": {"type": "postback", "label": "🧾 ดูสลิปล่าสุด", "data": "action=member_view_latest_slip"},
         })
 
     return {
@@ -298,12 +298,12 @@ def create_payment_guide_flex(step: int = 1, nickname: str = None) -> dict:
     if step == 2:
         title = "ได้รับรูปสลิปแล้วค่ะ 📥"
         badge = "ขั้นตอนที่ 2 / 2"
-        desc = "กดปุ่มด้านล่างเพื่อเติมข้อความ #โอน แล้วแก้ไขยอดเงิน/จำนวนเดือนก่อนส่งได้เลย"
+        desc = "กดปุ่มด้านล่างเพื่อกรอกรายละเอียด #โอน แล้วแก้ไขยอดเงิน/จำนวนเดือนก่อนส่งได้เลยนะคะ"
         example_txt = f"#โอน\n{nick_placeholder}\n41.50\n2\nธ.ค. 69 - ม.ค. 70"
     else:
-        title = "ขั้นตอนแจ้งโอนเงิน 💸"
-        badge = "โหมดชำระเงิน"
-        desc = "1️⃣ ส่งรูปสลิปเข้ามาในแชทนี้ก่อน\n2️⃣ แล้วกดปุ่มกรอกรายละเอียด #โอน ด้านล่าง"
+        title = "แจ้งโอนค่า Spotify 💸"
+        badge = "ส่งสลิปชำระเงิน"
+        desc = "1️⃣ ส่งรูปสลิปเข้ามาในแชทนี้ก่อนนะคะ\n2️⃣ แล้วกดปุ่มกรอกรายละเอียด #โอน ด้านล่างค่ะ"
         example_txt = "#โอน\nชาย\n41.50\n2\nธ.ค. 68 - ม.ค. 69"
 
     return {
@@ -339,7 +339,7 @@ def create_payment_guide_flex(step: int = 1, nickname: str = None) -> dict:
                     "type": "button",
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
-                    "action": _oa_prefill_action("📋 เติมข้อความ #โอน", prefill, "action=start_payment"),
+                    "action": _oa_prefill_action("✍️ กรอกรายละเอียด #โอน", prefill, "action=start_payment"),
                 }
             ],
         },
@@ -437,12 +437,12 @@ def create_admin_flex(name, amount, months, bill_month, tx_id):
                     "type": "button",
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
-                    "action": {"type": "postback", "label": "รับยอด", "data": f"action=approve&txid={tx_id}"},
+                    "action": {"type": "postback", "label": "✅ รับยอด", "data": f"action=approve&txid={tx_id}"},
                 },
                 {
                     "type": "button",
                     "style": "secondary",
-                    "action": {"type": "postback", "label": "ยกเลิก", "data": f"action=reject&txid={tx_id}"},
+                    "action": {"type": "postback", "label": "❌ ปฏิเสธ", "data": f"action=reject&txid={tx_id}"},
                 },
             ],
         },
@@ -584,7 +584,7 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                             },
                         ],
                     },
-                    {"type": "text", "text": "แตะที่ชื่อสมาชิกเพื่อเช็กยอด ดูสลิป หรือลบประวัติ", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                    {"type": "text", "text": "กดที่ชื่อสมาชิกเพื่อดูรายละเอียดหรือจัดการข้อมูล", "size": "xs", "color": TEXT_MUTED, "wrap": True},
                     {"type": "box", "layout": "vertical", "spacing": "sm", "contents": rows},
                 ],
             },
@@ -596,7 +596,7 @@ def create_admin_members_flex(member_statuses: list) -> dict:
                         "type": "button",
                         "style": "secondary",
                         "height": "sm",
-                        "action": {"type": "postback", "label": "🧾 เปิดศูนย์ดูสลิป", "data": "action=admin_slip_center"},
+                        "action": {"type": "postback", "label": "🧾 ดูสลิปทั้งหมด", "data": "action=admin_slip_center"},
                     }
                 ],
             },
@@ -616,7 +616,7 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
     email = member_info.get("email") or "-"
 
     next_due = member_info.get("next_due_date")
-    due_str = f"13 {get_thai_month_year(next_due)}" if next_due else "ยังไม่มีข้อมูล"
+    due_str = f"13 {get_thai_month_year(next_due)}" if next_due else "ยังไม่มีรอบบิล"
     last_paid = member_info.get("last_paid_date")
     last_paid_str = last_paid.strftime("%d/%m/%Y") if last_paid else "ยังไม่เคยจ่าย"
     next_amount = member_info.get("next_amount", Config.MONTHLY_PRICE)
@@ -654,7 +654,7 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
                     "type": "button",
                     "style": "secondary",
                     "height": "sm",
-                    "action": {"type": "postback", "label": "❌ ยกเลิก", "data": f"action=reject&txid={tx_id}"},
+                    "action": {"type": "postback", "label": "❌ ปฏิเสธ", "data": f"action=reject&txid={tx_id}"},
                 },
             ],
         })
@@ -708,7 +708,7 @@ def create_admin_member_detail_flex(member_info: dict) -> dict:
             "layout": "vertical",
             "spacing": "md",
             "contents": [
-                _header_badge("ข้อมูลและจัดการสมาชิก"),
+                _header_badge("ข้อมูลสมาชิก"),
                 {"type": "text", "text": f"{full_name} ({nickname})", "weight": "bold", "size": "lg", "color": TEXT_MAIN, "wrap": True},
                 {"type": "text", "text": f"📞 {tel} • 📧 {email}", "size": "xs", "color": TEXT_MUTED, "wrap": True},
                 {
@@ -759,8 +759,8 @@ def create_slip_detail_flex(nickname: str, tx_data: dict, allow_admin_actions: b
             "layout": "vertical",
             "spacing": "sm",
             "contents": [
-                _header_badge("รายละเอียดสลิป"),
-                {"type": "text", "text": f"สมาชิก: {nickname}", "weight": "bold", "size": "lg", "color": TEXT_MAIN},
+                _header_badge("ข้อมูลสลิป"),
+                {"type": "text", "text": f"{nickname}", "weight": "bold", "size": "lg", "color": TEXT_MAIN},
                 {
                     "type": "box",
                     "layout": "vertical",
@@ -796,7 +796,7 @@ def create_slip_detail_flex(nickname: str, tx_data: dict, allow_admin_actions: b
                     "type": "button",
                     "style": "secondary",
                     "height": "sm",
-                    "action": {"type": "postback", "label": "❌ ยกเลิก", "data": f"action=reject&txid={tx_id}"},
+                    "action": {"type": "postback", "label": "❌ ปฏิเสธ", "data": f"action=reject&txid={tx_id}"},
                 },
             ],
         }
@@ -857,7 +857,7 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
                         "type": "button",
                         "style": "secondary",
                         "height": "sm",
-                        "action": {"type": "postback", "label": "🖼️ เปิดดูรูปสลิป", "data": f"action=admin_view_tx_slip&txid={tx_id}"},
+                        "action": {"type": "postback", "label": "🧾 เปิดดูรูปสลิป", "data": f"action=admin_view_tx_slip&txid={tx_id}"},
                     },
                     {
                         "type": "box",
@@ -875,7 +875,7 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
                                 "type": "button",
                                 "style": "secondary",
                                 "height": "sm",
-                                "action": {"type": "postback", "label": "❌ ยกเลิก", "data": f"action=reject&txid={tx_id}"},
+                                "action": {"type": "postback", "label": "❌ ปฏิเสธ", "data": f"action=reject&txid={tx_id}"},
                             },
                         ],
                     },
@@ -917,9 +917,9 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
             "layout": "vertical",
             "spacing": "md",
             "contents": [
-                _header_badge("ศูนย์ดูสลิปแอดมิน"),
+                _header_badge("รายการสลิปทั้งหมด"),
                 {"type": "text", "text": f"รอตรวจสอบ {pending_count} รายการ", "weight": "bold", "size": "lg", "color": AMBER if pending_count else GREEN},
-                {"type": "text", "text": "แตะชื่อสมาชิกเพื่อดูสลิปล่าสุด หรือพิมพ์ค้นหาตามเดือน", "size": "xs", "color": TEXT_MUTED, "wrap": True},
+                {"type": "text", "text": "กดที่ชื่อสมาชิกเพื่อดูสลิปล่าสุด หรือค้นหาตามเดือน", "size": "xs", "color": TEXT_MUTED, "wrap": True},
                 {"type": "box", "layout": "vertical", "spacing": "xs", "contents": quick_rows},
             ],
         },
@@ -933,7 +933,7 @@ def create_admin_slip_center_flex(pending_slips: list, member_statuses: list) ->
                     "style": "primary",
                     "color": PURPLE_PRIMARY,
                     "height": "sm",
-                    "action": _oa_prefill_action("🔍 ค้นหาสลิปตามเดือน (#ดูสลิป)", "#ดูสลิป [ชื่อเล่น] ม.ค. 69", "action=admin_view_slip_prompt"),
+                    "action": _oa_prefill_action("🔍 ค้นหาสลิปตามเดือน", "#ดูสลิป [ชื่อเล่น] ม.ค. 69", "action=admin_view_slip_prompt"),
                 },
                 {
                     "type": "button",
@@ -972,7 +972,7 @@ def create_delete_confirm_flex(nickname, user_id):
                     "spacing": "xs",
                     "contents": [
                         {"type": "text", "text": "เลือกวิธีลบ:", "weight": "bold", "size": "sm", "color": PURPLE_DARK},
-                        {"type": "text", "text": "• Soft Delete = ซ่อนข้อมูล (กู้คืนได้)\n• Hard Delete = ลบถาวรพร้อมรูปสลิป", "wrap": True, "size": "xs", "color": TEXT_MUTED},
+                        {"type": "text", "text": "• ซ่อนประวัติ = ซ่อนรายการ (กู้คืนได้)\n• ลบถาวร = ลบข้อมูลและรูปสลิปถาวร", "wrap": True, "size": "xs", "color": TEXT_MUTED},
                     ],
                 },
             ],
@@ -986,13 +986,13 @@ def create_delete_confirm_flex(nickname, user_id):
                     "type": "button",
                     "style": "primary",
                     "color": AMBER,
-                    "action": {"type": "postback", "label": "🗂️ Soft Delete (ซ่อน)", "data": f"action=confirm_soft_delete&target_uid={user_id}"},
+                    "action": {"type": "postback", "label": "🗂️ ซ่อนประวัติ (กู้คืนได้)", "data": f"action=confirm_soft_delete&target_uid={user_id}"},
                 },
                 {
                     "type": "button",
                     "style": "primary",
                     "color": RED,
-                    "action": {"type": "postback", "label": "🗑️ Hard Delete (ลบถาวร)", "data": f"action=confirm_hard_delete&target_uid={user_id}"},
+                    "action": {"type": "postback", "label": "🗑️ ลบถาวร (กู้คืนไม่ได้)", "data": f"action=confirm_hard_delete&target_uid={user_id}"},
                 },
                 {
                     "type": "button",

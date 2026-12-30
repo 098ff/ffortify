@@ -166,7 +166,7 @@ def _handle_my_transactions(event, user_id):
         is_overdue = next_due <= now
         next_due_thai = f"13 {get_thai_month_year(next_due)}"
     else:
-        next_due_thai = "ยังไม่มีกำหนดชำระรอบถัดไป"
+        next_due_thai = "ยังไม่มีรอบบิล"
 
     flex = create_member_status_flex(
         nickname=nickname,
@@ -287,7 +287,7 @@ def _handle_admin_slip_center(event, user_id):
     flex = create_admin_slip_center_flex(pending_slips, statuses)
     line_bot_api.reply_message(
         event.reply_token,
-        FlexSendMessage(alt_text="ศูนย์ดูสลิปแอดมิน", contents=flex),
+        FlexSendMessage(alt_text="รายการสลิปทั้งหมด", contents=flex),
     )
 
 

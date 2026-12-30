@@ -1,22 +1,22 @@
 # Dynamic messages (with receive parameters)
 
 def admin_already_processed(status_msg: str) -> str:
-    return f"⚠️ รายการนี้ถูก '{status_msg}' ไปแล้วค่ะ"
+    return f"⚠️ รายการนี้ถูก '{status_msg}' ไปเรียบร้อยแล้วค่ะ"
 
 def admin_push_approved(thai_date_str: str) -> str:
-    return f"✅ แอดมิน[REDACTED_ADMIN]รับยอดแล้ว!\n(รอบบิลถัดไป: {thai_date_str})"
+    return f"✅ แอดมินรับยอดเรียบร้อยแล้วค่ะ!\n(รอบบิลถัดไป: {thai_date_str})"
 
 def admin_reply_approved(thai_date_str: str) -> str:
-    return f"บันทึกยอดเรียบร้อย (รอบบิลถัดไป: {thai_date_str})"
+    return f"✅ บันทึกยอดเรียบร้อยค่ะ (รอบบิลถัดไป: {thai_date_str})"
 
 def admin_soft_delete_success(target_name: str, count: int) -> str:
-    return f"✅ Soft Delete สำเร็จ!\n\nซ่อนประวัติของ '{target_name}' จำนวน {count} รายการ\n(ข้อมูลยังอยู่ในระบบ สามารถกู้คืนได้)"
+    return f"✅ ซ่อนประวัติของ '{target_name}' จำนวน {count} รายการแล้วค่ะ\n(ข้อมูลยังอยู่ในระบบ สามารถกู้คืนได้)"
 
 def admin_hard_delete_success(target_name: str, count: int) -> str:
-    return f"🗑️ Hard Delete สำเร็จ!\n\nลบประวัติของ '{target_name}' จำนวน {count} รายการถาวร\n⚠️ ไม่สามารถกู้คืนได้"
+    return f"🗑️ ลบประวัติของ '{target_name}' จำนวน {count} รายการถาวรแล้วค่ะ\n⚠️ ไม่สามารถกู้คืนได้"
 
 def admin_check_not_found(target_nick: str) -> str:
-    return f"❌ ไม่พบบัญชีผู้ใช้งานนี้: {target_nick}"
+    return f"❌ ไม่พบบัญชีผู้ใช้งาน: {target_nick} ค่ะ"
 
 def admin_check_item(first_name: str, nickname: str, status: str) -> str:
     return f"- {first_name} ({nickname}) : บิลถัดไป {status}\n"
@@ -28,14 +28,14 @@ def admin_my_group(group_id: str) -> str:
     return f"Group ID: {group_id}"
 
 def registration_nickname_taken(nname: str) -> str:
-    return f"❌ ชื่อเล่น '{nname}' มีคนใช้แล้วค่ะ!"
+    return f"❌ ชื่อเล่น '{nname}' มีคนใช้แล้วนะคะ ลองใช้ชื่ออื่นดูค่ะ"
 
 def registration_success(nname: str, email: str) -> str:
     return (
-        f"✅ ลงทะเบียนสำเร็จ!\n"
-        f"ยินดีต้อนรับพี่ {nname} ({email})\n\n"
-        f"น้องฝอยพร้อมดูแลค้าบ 🥸☝🏼\n"
-        f"กดเมนูด้านล่างเพื่อเริ่มใช้งานได้เลย 👇🏼"
+        f"✅ ลงทะเบียนสำเร็จแล้วค่ะ!\n"
+        f"ยินดีต้อนรับพี่ {nname} ({email}) นะคะ\n\n"
+        f"น้องฝอยพร้อมดูแลแล้วค่า 🥸\n"
+        f"กดเมนูด้านล่างเพื่อเริ่มใช้งานได้เลยนะคะ 👇🏼"
     )
 
 def registration_error_prompt(err_msg: str) -> str:
@@ -51,31 +51,31 @@ def registration_error_prompt(err_msg: str) -> str:
 
 def slip_submission_duplicate(paid_str: str) -> str:
     return (
-        f"❌ ยอดนี้จ่ายซ้ำค่ะ!\n\n"
-        f"ข้อมูลล่าสุดพี่จ่ายถึงรอบเดือน **{paid_str}** แล้ว"
+        f"❌ รอบนี้จ่ายไปแล้วค่ะ!\n\n"
+        f"ข้อมูลล่าสุดพี่จ่ายถึงรอบเดือน {paid_str} แล้วนะคะ"
     )
 
 def admin_view_slip_not_found_user(nickname: str) -> str:
-    return f"❌ ไม่พบสมาชิกชื่อ '{nickname}' ในระบบ"
+    return f"❌ ไม่พบสมาชิกชื่อ '{nickname}' ในระบบค่ะ"
 
 def admin_view_slip_not_found_tx(nickname: str, month_str: str, thai_year: str) -> str:
-    return f"❌ ไม่พบรายการของ '{nickname}' ในเดือน {month_str} {thai_year}"
+    return f"❌ ไม่พบรายการของ '{nickname}' ในเดือน {month_str} {thai_year} ค่ะ"
 
 def admin_delete_not_found_user(nickname: str) -> str:
-    return f"❌ ไม่พบสมาชิกชื่อ '{nickname}' ในระบบ"
+    return f"❌ ไม่พบสมาชิกชื่อ '{nickname}' ในระบบค่ะ"
 
 def admin_notify_transfer_header(nickname: str, full_info: str) -> str:
     return f"📨 แจ้งโอนจาก {nickname}\n{full_info}"
 
 def slip_billing_month_mismatch(expected_months: int, diff_months: int) -> str:
-    return f"⚠️ จำนวนเดือนไม่ตรงกัน!\n\nแจ้งจ่าย **{expected_months} เดือน**\nแต่นับช่วงเวลาได้ **{diff_months} เดือน**"
+    return f"⚠️ จำนวนเดือนไม่ตรงกันนะคะ!\n\nแจ้งจ่าย {expected_months} เดือน\nแต่นับช่วงเวลาได้ {diff_months} เดือนค่ะ"
 
 def slip_billing_unclear(expected_months: int) -> str:
     return (
-        f"⚠️ ข้อมูลไม่ชัดเจน!\n\n"
-        f"แจ้งจ่าย **{expected_months} เดือน** แต่ระบุมาแค่เดือนเดียว\n\n"
+        f"⚠️ ข้อมูลไม่ชัดเจนนะคะ\n\n"
+        f"แจ้งจ่าย {expected_months} เดือน แต่ระบุมาแค่เดือนเดียวค่ะ\n\n"
         f"(ถ้าระบุเป็นช่วง ให้ใช้ขีดคั่น เช่น 'ม.ค. 68 - มี.ค. 68')"
     )
 
 def scheduler_month_end_overdue(unpaid_names: list) -> str:
-    return "⚠️ สิ้นเดือนแล้ว! มียอดค้างชำระจาก:\n" + "\n".join(unpaid_names)
+    return "⚠️ สิ้นเดือนแล้วนะคะ มียอดค้างชำระจาก:\n" + "\n".join(unpaid_names)
